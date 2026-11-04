@@ -1,0 +1,352 @@
+{
+  "info": {
+    "name": "LETS GO REST API - Postman Collection",
+    "description": "Koleksi API Endpoint Backend Lets Go Monitoring 2026 (PT PLN UPKAL 2)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01. Health Check Server",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            ""
+          ]
+        }
+      }
+    },
+    {
+      "name": "02. Auth - Login",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/auth/login",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "auth",
+            "login"
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        },
+        "event": [
+          {
+            "listen": "test",
+            "script": {
+              "type": "text/javascript",
+              "exec": [
+                "const response = pm.response.json();",
+                "if (response.success && response.token) pm.collectionVariables.set('token', response.token);"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "03. Auth - Get Profile (Me)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/auth/me",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "auth",
+            "me"
+          ]
+        }
+      }
+    },
+    {
+      "name": "04. Items - Katalog & Pencarian",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/items?q=sepatu&limit=10&page=1",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "items"
+          ],
+          "query": [
+            {
+              "key": "q",
+              "value": "sepatu"
+            },
+            {
+              "key": "limit",
+              "value": "10"
+            },
+            {
+              "key": "page",
+              "value": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "05. Items - Scan Cepat Barcode / QR Code",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/items/AKS-T-K3-19-000005",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "items",
+            "AKS-T-K3-19-000005"
+          ]
+        }
+      }
+    },
+    {
+      "name": "06. Inventories - Cek Stok Per Gudang",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/inventories?limit=15",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "inventories"
+          ],
+          "query": [
+            {
+              "key": "limit",
+              "value": "15"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "07. Transactions - Buat Permintaan Barang (TUG 5)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"doc_type\": \"TUG5_PERMINTAAN\",\n  \"recipient_name\": \"ASTIMAWANTO\",\n  \"work_name\": \"Pelayanan Teknik\",\n  \"items\": [\n    {\n      \"item_id\": \"4ee10fb6-acd7-4788-9651-830face07f85\",\n      \"quantity\": 5,\n      \"unit_price\": 23518000,\n      \"remarks\": \"Kebutuhan darurat penyulang\"\n    }\n  ]\n}"
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/transactions/create",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "transactions",
+            "create"
+          ]
+        }
+      }
+    },
+    {
+      "name": "08. Transactions - Buat Penerimaan Vendor (TUG 4)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"doc_type\": \"TUG3_4_PENERIMAAN\",\n  \"items\": [\n    {\n      \"item_id\": \"35c0aa02-b4b0-49ed-9154-c86749f49b1a\",\n      \"quantity\": 20,\n      \"unit_price\": 223409,\n      \"condition\": \"BAIK\"\n    }\n  ]\n}"
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/transactions/create",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "transactions",
+            "create"
+          ]
+        }
+      }
+    },
+    {
+      "name": "09. Transactions - Approval Manager",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"transaction_id\": \"PASTE_TRANSACTION_ID_DISINI\",\n  \"action\": \"APPROVE\",\n  \"notes\": \"Disetujui untuk operasional\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/transactions/approval",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "transactions",
+            "approval"
+          ]
+        }
+      }
+    },
+    {
+      "name": "10. Stok Opname - Submit Audit Fisik",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"warehouse_id\": \"b83c5187-ef86-4f40-a152-452140409c95\",\n  \"auditor_name\": \"Norman Hartopo\",\n  \"items\": [\n    {\n      \"item_id\": \"4ee10fb6-acd7-4788-9651-830face07f85\",\n      \"system_qty\": 10,\n      \"physical_qty\": 10,\n      \"notes\": \"Kondisi fisik sesuai\"\n    }\n  ]\n}"
+        },
+        "url": {
+          "raw": "http://localhost:5000/api/opname/submit",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "opname",
+            "submit"
+          ]
+        }
+      }
+    },
+    {
+      "name": "11. Master - List Gudang & Koordinat GPS",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/master/warehouses",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "master",
+            "warehouses"
+          ]
+        }
+      }
+    },
+    {
+      "name": "12. Master - Dashboard Summary KPI",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:5000/api/master/dashboard-summary",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "5000",
+          "path": [
+            "api",
+            "master",
+            "dashboard-summary"
+          ]
+        }
+      }
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "username",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
