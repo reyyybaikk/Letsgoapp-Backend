@@ -1,0 +1,18 @@
+{
+  "name": "project-letsgo-app",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "npm --prefix Backend_LetsGoApp test",
+    "start": "npm --prefix Backend_LetsGoApp start",
+    "dev": "npm --prefix Backend_LetsGoApp run dev"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}

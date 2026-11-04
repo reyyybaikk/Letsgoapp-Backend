@@ -1,0 +1,120 @@
+ALTER TABLE public.users
+    ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE public.warehouse_officers
+    ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES public.users(id) ON DELETE SET NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS warehouse_officers_user_id_unique
+    ON public.warehouse_officers(user_id)
+    WHERE user_id IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION public.provision_warehouse_officer_accounts(payload JSONB)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+    v_entry JSONB;
+    v_officer public.warehouse_officers%ROWTYPE;
+    v_role_id INTEGER;
+    v_user_id UUID;
+    v_accounts JSONB := '[]'::JSONB;
+    v_username TEXT;
+    v_role_key TEXT;
+    v_password_hash TEXT;
+BEGIN
+    IF jsonb_typeof(payload) IS DISTINCT FROM 'array'
+       OR jsonb_array_length(payload) NOT BETWEEN 1 AND 100
+    THEN
+        RAISE EXCEPTION 'Provisioning payload must contain between 1 and 100 officers';
+    END IF;
+
+    FOR v_entry IN SELECT value FROM jsonb_array_elements(payload)
+    LOOP
+        v_username := NULLIF(btrim(v_entry->>'username'), '');
+        v_password_hash := NULLIF(v_entry->>'password_hash', '');
+        v_role_key := NULLIF(v_entry->>'role_key', '');
+
+        IF v_username IS NULL OR length(v_username) > 100
+           OR v_password_hash IS NULL OR v_password_hash !~ '^scrypt\$'
+        THEN
+            RAISE EXCEPTION 'Username or password hash is invalid';
+        END IF;
+        IF v_role_key NOT IN ('pemeriksa', 'pic_gudang') THEN
+            RAISE EXCEPTION 'Only inspector and warehouse PIC accounts can be provisioned';
+        END IF;
+
+        SELECT * INTO v_officer
+        FROM public.warehouse_officers
+        WHERE id = NULLIF(v_entry->>'officer_id', '')::UUID
+        FOR UPDATE;
+        IF NOT FOUND OR NOT v_officer.is_active OR v_officer.user_id IS NOT NULL THEN
+            RAISE EXCEPTION 'Officer is inactive, missing, or already linked';
+        END IF;
+        IF (v_officer.position_type = 'PEMERIKSA' AND v_role_key <> 'pemeriksa')
+           OR (v_officer.position_type = 'PIC_GUDANG' AND v_role_key <> 'pic_gudang')
+           OR v_officer.position_type NOT IN ('PEMERIKSA', 'PIC_GUDANG')
+        THEN
+            RAISE EXCEPTION 'Role does not match the officer position';
+        END IF;
+        IF NOT EXISTS (
+            SELECT 1
+            FROM public.warehouses
+            WHERE id = v_officer.warehouse_id
+              AND is_active = TRUE
+        ) THEN
+            RAISE EXCEPTION 'Officer warehouse is inactive or missing';
+        END IF;
+
+        SELECT id INTO v_role_id
+        FROM public.roles
+        WHERE role_key = v_role_key;
+        IF v_role_id IS NULL THEN
+            RAISE EXCEPTION 'Required application role is not configured';
+        END IF;
+
+        INSERT INTO public.users (
+            username,
+            password_hash,
+            full_name,
+            phone_number,
+            role_id,
+            primary_warehouse_id,
+            is_active,
+            must_change_password
+        )
+        VALUES (
+            v_username,
+            v_password_hash,
+            v_officer.officer_name,
+            v_officer.phone_number,
+            v_role_id,
+            v_officer.warehouse_id,
+            TRUE,
+            TRUE
+        )
+        RETURNING id INTO v_user_id;
+
+        UPDATE public.warehouse_officers
+        SET user_id = v_user_id
+        WHERE id = v_officer.id;
+
+        v_accounts := v_accounts || jsonb_build_array(jsonb_build_object(
+            'officer_id', v_officer.id,
+            'user_id', v_user_id,
+            'username', v_username,
+            'full_name', v_officer.officer_name,
+            'role_key', v_role_key,
+            'warehouse_id', v_officer.warehouse_id
+        ));
+    END LOOP;
+
+    RETURN jsonb_build_object('accounts', v_accounts);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.provision_warehouse_officer_accounts(JSONB)
+    FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.provision_warehouse_officer_accounts(JSONB)
+    TO service_role;

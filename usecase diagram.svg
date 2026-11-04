@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824.133 1265.5" width="824.133" height="1265.5" style="--bg:#1F1F1F;--fg:#CCCCCC;--line:#CCCCCC;--accent:#0078D4;--muted:#CCCCCCCC;--surface:#181818;--border:#CCCCCC;background:var(--bg)">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+  text { font-family: 'Inter', system-ui, sans-serif; }
+  svg {
+    /* Derived from --bg and --fg (overridable via --line, --accent, etc.) */
+    --_text:          var(--fg);
+    --_text-sec:      var(--muted, color-mix(in srgb, var(--fg) 60%, var(--bg)));
+    --_text-muted:    var(--muted, color-mix(in srgb, var(--fg) 40%, var(--bg)));
+    --_text-faint:    color-mix(in srgb, var(--fg) 25%, var(--bg));
+    --_line:          var(--line, color-mix(in srgb, var(--fg) 50%, var(--bg)));
+    --_arrow:         var(--accent, color-mix(in srgb, var(--fg) 85%, var(--bg)));
+    --_node-fill:     var(--surface, color-mix(in srgb, var(--fg) 3%, var(--bg)));
+    --_node-stroke:   var(--border, color-mix(in srgb, var(--fg) 20%, var(--bg)));
+    --_group-fill:    var(--bg);
+    --_group-hdr:     color-mix(in srgb, var(--fg) 5%, var(--bg));
+    --_inner-stroke:  color-mix(in srgb, var(--fg) 12%, var(--bg));
+    --_key-badge:     color-mix(in srgb, var(--fg) 10%, var(--bg));
+  }
+</style>
+<defs>
+  <marker id="arrowhead" markerWidth="8" markerHeight="5" refX="7" refY="2.5" orient="auto">
+    <polygon points="0 0, 8 2.5, 0 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+  <marker id="arrowhead-start" markerWidth="8" markerHeight="5" refX="1" refY="2.5" orient="auto-start-reverse">
+    <polygon points="8 0, 0 2.5, 8 5" fill="var(--_arrow)" stroke="var(--_arrow)" stroke-width="0.75" stroke-linejoin="round" />
+  </marker>
+</defs>
+<g class="subgraph" data-id="UC_Auth" data-label="Modul Autentikasi &amp; Akun">
+  <rect x="372.884" y="744.0999999999999" width="347.667" height="161.8" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="372.884" y="744.0999999999999" width="347.667" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="384.884" y="758.0999999999999" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">Modul Autentikasi &amp; Akun</text>
+</g>
+<g class="subgraph" data-id="UC_Inventory" data-label="Modul Persediaan &amp; Katalog">
+  <rect x="384.88399999999996" y="40" width="333.29999999999984" height="226.70000000000002" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="384.88399999999996" y="40" width="333.29999999999984" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="396.88399999999996" y="54" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">Modul Persediaan &amp; Katalog</text>
+</g>
+<g class="subgraph" data-id="UC_Transactions" data-label="Modul Transaksi TUG">
+  <rect x="384.884" y="294.70000000000005" width="399.24899999999997" height="421.4" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="384.884" y="294.70000000000005" width="399.24899999999997" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="396.884" y="308.70000000000005" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">Modul Transaksi TUG</text>
+</g>
+<g class="subgraph" data-id="UC_Approval" data-label="Modul Verifikasi &amp; Approval">
+  <rect x="372.884" y="933.9000000000001" width="370.34999999999997" height="291.6" rx="0" ry="0" fill="var(--_group-fill)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <rect x="372.884" y="933.9000000000001" width="370.34999999999997" height="28" rx="0" ry="0" fill="var(--_group-hdr)" stroke="var(--_node-stroke)" stroke-width="1" />
+  <text x="384.884" y="947.9000000000001" font-size="12" font-weight="600" fill="var(--_text-sec)" dy="4.199999999999999">Modul Verifikasi &amp; Approval</text>
+</g>
+<polyline class="edge" data-from="ActorPIC" data-to="UC1" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,871.4499999999999 400.884,871.4499999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC2" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,806.55 400.884,806.55" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC3" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,102.45 400.88399999999996,102.45" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC4" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,232.25 400.88399999999996,232.25" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC5" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,167.35000000000002 400.88399999999996,167.35000000000002" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC7" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,357.15000000000003 400.884,357.15000000000003" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC8" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,551.8500000000001 400.884,551.8500000000001" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC9" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,616.7500000000001 400.884,616.7500000000001" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC10" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,486.95000000000005 400.884,486.95000000000005" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC11" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,422.05 400.884,422.05" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorPIC" data-to="UC14" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="208.73299999999995,234.41250000000002 304.8085,234.41250000000002 304.8085,1126.15 400.884,1126.15" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorField" data-to="UC1" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="229.48099999999994,714.7250000000001 315.18249999999995,714.7250000000001 315.18249999999995,871.4499999999999 400.884,871.4499999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorField" data-to="UC3" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="229.48099999999994,714.7250000000001 315.18249999999995,714.7250000000001 315.18249999999995,102.45 400.88399999999996,102.45" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorField" data-to="UC6" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="229.48099999999994,714.7250000000001 315.18249999999995,714.7250000000001 315.18249999999995,681.6500000000001 400.884,681.6500000000001" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorField" data-to="UC10" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="229.48099999999994,714.7250000000001 315.18249999999995,714.7250000000001 315.18249999999995,486.95000000000005 400.884,486.95000000000005" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorInspector" data-to="UC1" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="204.28699999999998,872.76 302.5855,872.76 302.5855,871.4499999999999 400.884,871.4499999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorInspector" data-to="UC2" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="204.28699999999998,872.76 302.5855,872.76 302.5855,806.55 400.884,806.55" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorInspector" data-to="UC7" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="204.28699999999998,872.76 302.5855,872.76 302.5855,357.15000000000003 400.884,357.15000000000003" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorInspector" data-to="UC12" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="204.28699999999998,872.76 302.5855,872.76 302.5855,996.3500000000001 400.884,996.3500000000001" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorManager" data-to="UC1" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="246.88399999999996,1120 323.88399999999996,1120 323.88399999999996,871.4499999999999 400.884,871.4499999999999" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorManager" data-to="UC4" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="246.88399999999996,1120 323.88399999999996,1120 323.88399999999996,232.25 400.88399999999996,232.25" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorManager" data-to="UC13" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="246.88399999999996,1120 323.88399999999996,1120 323.88399999999996,1191.0500000000002 400.884,1191.0500000000002" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorManager" data-to="UC14" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="246.88399999999996,1120 323.88399999999996,1120 323.88399999999996,1126.15 400.884,1126.15" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<polyline class="edge" data-from="ActorManager" data-to="UC15" data-style="solid" data-arrow-start="false" data-arrow-end="true" points="246.88399999999996,1120 323.88399999999996,1120 323.88399999999996,1061.2500000000002 400.884,1061.2500000000002" fill="none" stroke="var(--_line)" stroke-width="1" marker-end="url(#arrowhead)" />
+<g class="node" data-id="ActorPIC" data-label="👨‍💼 PIC Gudang" data-shape="stadium">
+  <rect x="58.59699999999998" y="215.96250000000003" width="150.13599999999997" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="133.66499999999996" y="234.41250000000002" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">👨‍💼 PIC Gudang</text>
+</g>
+<g class="node" data-id="ActorField" data-label="👷 Petugas Lapangan" data-shape="stadium">
+  <rect x="58.59699999999998" y="696.2750000000001" width="170.88399999999996" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="144.03899999999996" y="714.7250000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">👷 Petugas Lapangan</text>
+</g>
+<g class="node" data-id="ActorInspector" data-label="🔍 Tim Pemeriksa" data-shape="stadium">
+  <rect x="58.59699999999998" y="854.31" width="145.69" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="131.44199999999998" y="872.76" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">🔍 Tim Pemeriksa</text>
+</g>
+<g class="node" data-id="ActorManager" data-label="👔 Manager Unit" data-shape="stadium">
+  <rect x="109.34499999999997" y="1101.55" width="137.539" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="178.11449999999996" y="1120" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">👔 Manager Unit</text>
+</g>
+<g class="node" data-id="UC1" data-label="UC-01: Login dengan Scoped Unit/Gudang" data-shape="stadium">
+  <rect x="400.884" y="852.9999999999999" width="282.0339999999999" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="541.901" y="871.4499999999999" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-01: Login dengan Scoped Unit/Gudang</text>
+</g>
+<g class="node" data-id="UC2" data-label="UC-02: Validasi Geofencing Lokasi Gudang" data-shape="stadium">
+  <rect x="400.884" y="788.0999999999999" width="291.667" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="546.7175" y="806.55" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-02: Validasi Geofencing Lokasi Gudang</text>
+</g>
+<g class="node" data-id="UC3" data-label="UC-03: Scan QR/Barcode Cek Detail Material" data-shape="stadium">
+  <rect x="400.88399999999996" y="84" width="301.29999999999984" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="551.5339999999999" y="102.45" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-03: Scan QR/Barcode Cek Detail Material</text>
+</g>
+<g class="node" data-id="UC4" data-label="UC-04: Lihat Saldo Stok Realtime Tiap Unit" data-shape="stadium">
+  <rect x="400.88399999999996" y="213.8" width="282.77499999999986" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="542.2714999999998" y="232.25" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-04: Lihat Saldo Stok Realtime Tiap Unit</text>
+</g>
+<g class="node" data-id="UC5" data-label="UC-05: Pelaksanaan Stok Opname Fisik" data-shape="stadium">
+  <rect x="400.88399999999996" y="148.9" width="272.40099999999995" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="537.0844999999999" y="167.35000000000002" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-05: Pelaksanaan Stok Opname Fisik</text>
+</g>
+<g class="node" data-id="UC6" data-label="UC-06: Buat Permintaan Barang (TUG 5)" data-shape="stadium">
+  <rect x="400.884" y="663.2" width="271.65999999999997" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="536.7139999999999" y="681.6500000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-06: Buat Permintaan Barang (TUG 5)</text>
+</g>
+<g class="node" data-id="UC7" data-label="UC-07: Input Penerimaan Barang Vendor (TUG 4/3)" data-shape="stadium">
+  <rect x="400.884" y="338.70000000000005" width="335.386" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="568.577" y="357.15000000000003" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-07: Input Penerimaan Barang Vendor (TUG 4/3)</text>
+</g>
+<g class="node" data-id="UC8" data-label="UC-08: Input Pengeluaran / Mutasi Antar Gudang (TUG 8)" data-shape="stadium">
+  <rect x="400.884" y="533.4000000000001" width="367.24899999999997" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="584.5085" y="551.8500000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-08: Input Pengeluaran / Mutasi Antar Gudang (TUG 8)</text>
+</g>
+<g class="node" data-id="UC9" data-label="UC-09: Input Pemakaian Lapangan (TUG 9)" data-shape="stadium">
+  <rect x="400.884" y="598.3000000000001" width="287.962" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="544.865" y="616.7500000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-09: Input Pemakaian Lapangan (TUG 9)</text>
+</g>
+<g class="node" data-id="UC10" data-label="UC-10: Input Pengembalian Material / Retur (TUG 10)" data-shape="stadium">
+  <rect x="400.884" y="468.50000000000006" width="332.42199999999997" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="567.095" y="486.95000000000005" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-10: Input Pengembalian Material / Retur (TUG 10)</text>
+</g>
+<g class="node" data-id="UC11" data-label="UC-11: Upload Foto Barang &amp; Surat Jalan" data-shape="stadium">
+  <rect x="400.884" y="403.6" width="272.40099999999995" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="537.0844999999999" y="422.05" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-11: Upload Foto Barang &amp; Surat Jalan</text>
+</g>
+<g class="node" data-id="UC12" data-label="UC-12: Verifikasi &amp; TTD Digital Penerimaan" data-shape="stadium">
+  <rect x="400.884" y="977.9000000000001" width="284.99799999999993" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="543.383" y="996.3500000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-12: Verifikasi &amp; TTD Digital Penerimaan</text>
+</g>
+<g class="node" data-id="UC13" data-label="UC-13: Approval Pengeluaran Barang" data-shape="stadium">
+  <rect x="400.884" y="1172.6000000000001" width="259.804" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="530.7860000000001" y="1191.0500000000002" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-13: Approval Pengeluaran Barang</text>
+</g>
+<g class="node" data-id="UC14" data-label="UC-14: Unduh / Cetak Dokumen PDF TUG" data-shape="stadium">
+  <rect x="400.884" y="1107.7" width="274.6239999999999" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="538.1959999999999" y="1126.15" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-14: Unduh / Cetak Dokumen PDF TUG</text>
+</g>
+<g class="node" data-id="UC15" data-label="UC-15: Monitoring Dashboard Ringkasan Anggaran" data-shape="stadium">
+  <rect x="400.884" y="1042.8000000000002" width="338.34999999999997" height="36.900000000000006" rx="18.450000000000003" ry="18.450000000000003" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
+  <text x="570.059" y="1061.2500000000002" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">UC-15: Monitoring Dashboard Ringkasan Anggaran</text>
+</g>
+</svg>
