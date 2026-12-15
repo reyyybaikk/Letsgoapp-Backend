@@ -14,6 +14,7 @@ import (
 
 func TestServeFileResolvesExistingUploadURL(t *testing.T) {
 	storage.SetGoogleDriveStore(nil)
+	storage.SetSupabaseStorageStore(nil)
 	storage.SetLocalStorageRoot(t.TempDir())
 	t.Cleanup(func() {
 		storage.SetLocalStorageRoot("uploads")
@@ -47,5 +48,34 @@ func TestServeFileResolvesExistingUploadURL(t *testing.T) {
 	}
 	if got := response.Header().Get("Content-Type"); got != "application/pdf" {
 		t.Fatalf("ServeFile() Content-Type = %q, want application/pdf", got)
+	}
+}
+
+func TestServeFileReturnsNotFoundForMissingSupabaseObject(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	store, err := storage.NewSupabaseStorageStore(storage.SupabaseStorageConfig{
+		URL:        server.URL,
+		ServiceKey: "test-key",
+		Bucket:     "letsgo-files",
+	})
+	if err != nil {
+		t.Fatalf("NewSupabaseStorageStore() error = %v", err)
+	}
+	storage.SetGoogleDriveStore(nil)
+	storage.SetSupabaseStorageStore(store)
+	t.Cleanup(func() {
+		storage.SetSupabaseStorageStore(nil)
+	})
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/uploads/*path", NewUploadHandler().ServeFile)
+	response := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/uploads/documents/transaction-1/missing.pdf", nil)
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("ServeFile() status = %d, want %d", response.Code, http.StatusNotFound)
 	}
 }

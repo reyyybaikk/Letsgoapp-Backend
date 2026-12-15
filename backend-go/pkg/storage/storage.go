@@ -1,9 +1,9 @@
 // Package storage memusatkan konvensi penyimpanan berkas LetsGo.
 //
 // Aplikasi menyimpan referensi berformat `storage://<bucket>/<path>` di kolom
-// database (agar kompatibel dengan RPC Postgres yang memvalidasi pola tersebut),
-// namun berkas fisiknya disimpan pada filesystem lokal di bawah ./uploads dan
-// disajikan lewat rute statis /uploads.
+// database (agar kompatibel dengan RPC Postgres yang memvalidasi pola tersebut).
+// Berkas persisten disimpan di object storage dan disajikan melalui rute API
+// /uploads; filesystem lokal hanya menjadi fallback untuk pengembangan.
 //
 // Package ini menerjemahkan referensi tersebut menjadi URL publik yang dapat
 // langsung dipakai klien Android.
@@ -11,12 +11,14 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"os"
 	pathutil "path"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 const (
@@ -34,7 +36,34 @@ var (
 	DirSignature     = filepath.Join(localStorageRoot, "signatures")
 	DirDocument      = filepath.Join(localStorageRoot, "documents")
 	DirInspection    = filepath.Join(localStorageRoot, "inspections")
+	supabaseStoreMu  sync.RWMutex
+	defaultSupabase  *SupabaseStorageStore
 )
+
+func SetSupabaseStorageStore(store *SupabaseStorageStore) {
+	supabaseStoreMu.Lock()
+	defer supabaseStoreMu.Unlock()
+	defaultSupabase = store
+	if store != nil {
+		SetLocalStorageRoot(filepath.Join(os.TempDir(), "letsgo-uploads"))
+	}
+}
+
+func supabaseStorageStore() *SupabaseStorageStore {
+	supabaseStoreMu.RLock()
+	defer supabaseStoreMu.RUnlock()
+	return defaultSupabase
+}
+
+func CloudStorageEnabled() bool {
+	return supabaseStorageStore() != nil || driveStore() != nil
+}
+
+// DriveEnabled is kept for compatibility with code that used this as the
+// persistent-storage check before Supabase Storage was added.
+func DriveEnabled() bool {
+	return CloudStorageEnabled()
+}
 
 // AllDirs mengembalikan seluruh direktori yang harus ada saat startup.
 func AllDirs() []string {
@@ -174,6 +203,28 @@ func ReferenceFromUploadPath(rawPath string) (string, bool) {
 func ReadFile(ctx context.Context, reference string) ([]byte, string, error) {
 	if normalized, ok := normalizeReference(reference); ok {
 		reference = normalized
+	}
+	if store := supabaseStorageStore(); store != nil {
+		data, file, err := store.DownloadReference(ctx, reference)
+		if err != nil {
+			if !errors.Is(err, ErrSupabaseObjectNotFound) {
+				return nil, "", err
+			}
+			if legacyStore := driveStore(); legacyStore != nil {
+				legacyData, legacyFile, legacyErr := legacyStore.DownloadReference(ctx, reference)
+				if legacyErr != nil {
+					return nil, "", legacyErr
+				}
+				data = legacyData
+				file = legacyFile
+			} else {
+				return nil, "", err
+			}
+		}
+		if file.MimeType == "" {
+			file.MimeType = mime.TypeByExtension(filepath.Ext(file.Name))
+		}
+		return data, file.MimeType, nil
 	}
 	if store := driveStore(); store != nil {
 		data, file, err := store.DownloadReference(ctx, reference)

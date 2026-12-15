@@ -28,10 +28,7 @@ type Config struct {
 	WhacenterRecipient       string
 	FirebaseProjectID        string
 	FirebaseCredentialsFile  string
-	GoogleDriveClientID      string
-	GoogleDriveClientSecret  string
-	GoogleDriveRefreshToken  string
-	GoogleDriveFolderID      string
+	SupabaseStorageBucket    string
 	VercelRuntime            bool
 }
 
@@ -64,10 +61,7 @@ func LoadConfig() *Config {
 		WhacenterRecipient:       getEnv("WHACENTER_RECIPIENT", ""),
 		FirebaseProjectID:        getEnv("FIREBASE_PROJECT_ID", ""),
 		FirebaseCredentialsFile:  getEnv("FIREBASE_CREDENTIALS_FILE", ""),
-		GoogleDriveClientID:      getEnv("GOOGLE_DRIVE_CLIENT_ID", ""),
-		GoogleDriveClientSecret:  getEnv("GOOGLE_DRIVE_CLIENT_SECRET", ""),
-		GoogleDriveRefreshToken:  getEnv("GOOGLE_DRIVE_REFRESH_TOKEN", ""),
-		GoogleDriveFolderID:      getEnv("GOOGLE_DRIVE_FOLDER_ID", ""),
+		SupabaseStorageBucket:    getEnv("SUPABASE_STORAGE_BUCKET", "letsgo-files"),
 		VercelRuntime:            getEnv("VERCEL", "") == "1",
 	}
 
@@ -80,38 +74,24 @@ func LoadConfig() *Config {
 	if _, err := ParseCORSOrigins(cfg.CorsOrigins); err != nil {
 		log.Fatalf("CORS_ORIGINS tidak valid: %v", err)
 	}
-	if err := cfg.ValidateGoogleDrive(); err != nil {
+	if err := cfg.ValidateSupabaseStorage(); err != nil {
 		log.Fatal(err)
 	}
 
 	return cfg
 }
 
-func (cfg *Config) GoogleDriveConfigured() bool {
-	return strings.TrimSpace(cfg.GoogleDriveClientID) != "" &&
-		strings.TrimSpace(cfg.GoogleDriveClientSecret) != "" &&
-		strings.TrimSpace(cfg.GoogleDriveRefreshToken) != "" &&
-		strings.TrimSpace(cfg.GoogleDriveFolderID) != ""
-}
-
-func (cfg *Config) ValidateGoogleDrive() error {
-	values := []string{
-		cfg.GoogleDriveClientID,
-		cfg.GoogleDriveClientSecret,
-		cfg.GoogleDriveRefreshToken,
-		cfg.GoogleDriveFolderID,
+func (cfg *Config) ValidateSupabaseStorage() error {
+	urlSet := strings.TrimSpace(cfg.SupabaseURL) != ""
+	keySet := strings.TrimSpace(cfg.SupabaseServiceKey) != ""
+	if urlSet != keySet {
+		return errors.New("SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY harus diisi bersama untuk Supabase Storage")
 	}
-	setCount := 0
-	for _, value := range values {
-		if strings.TrimSpace(value) != "" {
-			setCount++
-		}
+	if cfg.VercelRuntime && !urlSet {
+		return errors.New("Supabase Storage wajib di Vercel: isi SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY")
 	}
-	if setCount != 0 && setCount != len(values) {
-		return errors.New("GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET, GOOGLE_DRIVE_REFRESH_TOKEN, dan GOOGLE_DRIVE_FOLDER_ID harus diisi bersama")
-	}
-	if cfg.VercelRuntime && setCount != len(values) {
-		return errors.New("konfigurasi Google Drive wajib di Vercel: isi GOOGLE_DRIVE_CLIENT_ID, GOOGLE_DRIVE_CLIENT_SECRET, GOOGLE_DRIVE_REFRESH_TOKEN, dan GOOGLE_DRIVE_FOLDER_ID")
+	if strings.TrimSpace(cfg.SupabaseStorageBucket) == "" {
+		return errors.New("SUPABASE_STORAGE_BUCKET tidak boleh kosong")
 	}
 	return nil
 }

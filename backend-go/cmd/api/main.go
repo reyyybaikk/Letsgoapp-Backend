@@ -26,22 +26,17 @@ func main() {
 	if cfg.GinMode == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
-	if cfg.GoogleDriveConfigured() {
-		driveStore, err := storage.NewGoogleDriveStore(context.Background(), storage.GoogleDriveConfig{
-			ClientID:     cfg.GoogleDriveClientID,
-			ClientSecret: cfg.GoogleDriveClientSecret,
-			RefreshToken: cfg.GoogleDriveRefreshToken,
-			FolderID:     cfg.GoogleDriveFolderID,
+	if strings.TrimSpace(cfg.SupabaseURL) != "" && strings.TrimSpace(cfg.SupabaseServiceKey) != "" {
+		supabaseStore, err := storage.NewSupabaseStorageStore(storage.SupabaseStorageConfig{
+			URL:        cfg.SupabaseURL,
+			ServiceKey: cfg.SupabaseServiceKey,
+			Bucket:     cfg.SupabaseStorageBucket,
 		})
 		if err != nil {
-			log.Fatalf("Gagal menyiapkan penyimpanan Google Drive: %v", err)
+			log.Fatalf("Gagal menyiapkan Supabase Storage: %v", err)
 		}
-		if err := driveStore.ValidateFolder(context.Background()); err != nil {
-			log.Fatalf("Folder Google Drive tidak dapat dipakai: %v", err)
-		}
-		storage.SetGoogleDriveStore(driveStore)
+		storage.SetSupabaseStorageStore(supabaseStore)
 	}
-
 	trustedProxies := splitCSV(cfg.TrustedProxies)
 	r := gin.New()
 	if err := r.SetTrustedProxies(trustedProxies); err != nil {

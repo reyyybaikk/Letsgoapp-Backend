@@ -86,12 +86,6 @@ func SetGoogleDriveStore(store *GoogleDriveStore) {
 	}
 }
 
-func DriveEnabled() bool {
-	defaultDriveMu.RLock()
-	defer defaultDriveMu.RUnlock()
-	return defaultDrive != nil
-}
-
 func driveStore() *GoogleDriveStore {
 	defaultDriveMu.RLock()
 	defer defaultDriveMu.RUnlock()
@@ -343,6 +337,17 @@ func readDriveError(response *http.Response) error {
 }
 
 func uploadFile(ctx context.Context, reference, path, contentType string) (string, error) {
+	if store := supabaseStorageStore(); store != nil {
+		file, err := os.Open(path)
+		if err != nil {
+			return "", fmt.Errorf("open local file for Supabase Storage upload: %w", err)
+		}
+		defer file.Close()
+		if _, err := store.UploadFile(ctx, reference, filepath.Base(path), contentType, file); err != nil {
+			return "", err
+		}
+		return reference, nil
+	}
 	store := driveStore()
 	if store == nil {
 		return reference, nil
@@ -366,6 +371,12 @@ func UploadFile(ctx context.Context, reference, path, contentType string) (strin
 }
 
 func uploadBytes(ctx context.Context, reference, filename, contentType string, data []byte) (string, error) {
+	if store := supabaseStorageStore(); store != nil {
+		if _, err := store.UploadFile(ctx, reference, filename, contentType, bytes.NewReader(data)); err != nil {
+			return "", err
+		}
+		return reference, nil
+	}
 	store := driveStore()
 	if store != nil {
 		_, err := store.UploadFile(ctx, reference, filename, contentType, bytes.NewReader(data))
@@ -396,8 +407,15 @@ func materialize(ctx context.Context, reference string) (string, func(), error) 
 	if normalized, ok := normalizeReference(reference); ok {
 		reference = normalized
 	}
-	store := driveStore()
+	store := supabaseStorageStore()
 	if store == nil {
+		if legacyStore := driveStore(); legacyStore != nil {
+			data, _, err := legacyStore.DownloadReference(ctx, reference)
+			if err != nil {
+				return "", nil, err
+			}
+			return writeMaterializedFile(reference, data, "Google Drive")
+		}
 		path := LocalPath(reference)
 		if path == "" {
 			return "", nil, fmt.Errorf("unsupported storage reference")
@@ -407,21 +425,36 @@ func materialize(ctx context.Context, reference string) (string, func(), error) 
 
 	data, _, err := store.DownloadReference(ctx, reference)
 	if err != nil {
-		return "", nil, err
+		if !errors.Is(err, ErrSupabaseObjectNotFound) {
+			return "", nil, err
+		}
+		legacyStore := driveStore()
+		if legacyStore == nil {
+			return "", nil, err
+		}
+		data, _, err = legacyStore.DownloadReference(ctx, reference)
+		if err != nil {
+			return "", nil, err
+		}
+		return writeMaterializedFile(reference, data, "Google Drive")
 	}
+	return writeMaterializedFile(reference, data, "Supabase Storage")
+}
+
+func writeMaterializedFile(reference string, data []byte, storageName string) (string, func(), error) {
 	extension := filepath.Ext(reference)
-	file, err := os.CreateTemp(localRoot(), "letsgo-drive-*"+extension)
+	file, err := os.CreateTemp(localRoot(), "letsgo-"+strings.ToLower(strings.ReplaceAll(storageName, " ", "-"))+"-*"+extension)
 	if err != nil {
-		return "", nil, fmt.Errorf("create temporary file for Google Drive download: %w", err)
+		return "", nil, fmt.Errorf("create temporary file for %s download: %w", storageName, err)
 	}
 	if _, err := file.Write(data); err != nil {
 		_ = file.Close()
 		_ = os.Remove(file.Name())
-		return "", nil, fmt.Errorf("write temporary Google Drive file: %w", err)
+		return "", nil, fmt.Errorf("write temporary %s file: %w", storageName, err)
 	}
 	if err := file.Close(); err != nil {
 		_ = os.Remove(file.Name())
-		return "", nil, fmt.Errorf("close temporary Google Drive file: %w", err)
+		return "", nil, fmt.Errorf("close temporary %s file: %w", storageName, err)
 	}
 	return file.Name(), func() { _ = os.Remove(file.Name()) }, nil
 }
@@ -433,6 +466,18 @@ func Materialize(ctx context.Context, reference string) (string, func(), error) 
 func deleteReference(ctx context.Context, reference string) error {
 	if normalized, ok := normalizeReference(reference); ok {
 		reference = normalized
+	}
+	if store := supabaseStorageStore(); store != nil {
+		if err := store.DeleteReference(ctx, reference); err != nil {
+			if !errors.Is(err, ErrSupabaseObjectNotFound) {
+				return err
+			}
+			if legacyStore := driveStore(); legacyStore != nil {
+				return legacyStore.DeleteReference(ctx, reference)
+			}
+			return nil
+		}
+		return nil
 	}
 	store := driveStore()
 	if store == nil {
@@ -446,6 +491,13 @@ func DeleteReference(ctx context.Context, reference string) error {
 }
 
 func UploadStandalone(ctx context.Context, filename, contentType string, source io.Reader) (string, error) {
+	if store := supabaseStorageStore(); store != nil {
+		reference := InspectionReference("standalone-"+uuid.NewString(), filename)
+		if _, err := store.UploadFile(ctx, reference, filename, contentType, source); err != nil {
+			return "", err
+		}
+		return SignedURL(reference, ""), nil
+	}
 	store := driveStore()
 	if store == nil {
 		return "", fmt.Errorf("Google Drive is not configured")

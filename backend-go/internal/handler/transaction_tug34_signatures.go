@@ -627,15 +627,15 @@ func (h *TransactionHandler) publishTUG34TUG3(c *gin.Context, tx *model.Transact
 	reference, err = storage.UploadFile(ctx, reference, absolute, "application/pdf")
 	if err != nil {
 		_ = os.Remove(absolute)
-		return nil, fmt.Errorf("gagal mengunggah PDF TUG-3 ke Google Drive: %w", err)
+		return nil, fmt.Errorf("gagal mengunggah PDF TUG-3 ke penyimpanan file: %w", err)
 	}
-	if storage.DriveEnabled() {
+	if storage.CloudStorageEnabled() {
 		defer os.Remove(absolute)
 	}
 	cleanupPDF := func() {
 		_ = os.Remove(absolute)
 		if deleteErr := storage.DeleteReference(context.Background(), reference); deleteErr != nil {
-			slog.Error("failed to remove uncommitted Google Drive TUG-3 PDF", "error", deleteErr)
+			slog.Error("failed to remove uncommitted TUG-3 PDF from file storage", "error", deleteErr)
 		}
 	}
 	snapshot := make([]verificationSigner, 0, len(signers))

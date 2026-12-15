@@ -343,7 +343,7 @@ func (h *DocumentVerificationHandler) publicResponse(record *model.DocumentVerif
 
 	path := h.localPath(record.PDFReference)
 	cleanup := func() {}
-	if storage.DriveEnabled() {
+	if storage.CloudStorageEnabled() {
 		var err error
 		path, cleanup, err = storage.DownloadToTemp(context.Background(), record.PDFReference)
 		if err != nil {
