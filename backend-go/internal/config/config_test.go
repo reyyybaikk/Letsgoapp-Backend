@@ -30,9 +30,8 @@ func TestParseCORSOriginsAcceptsOnlySpecificOrigins(t *testing.T) {
 
 func TestValidateSupabaseStorageRequiresURLAndServiceKeyTogether(t *testing.T) {
 	config := &Config{
-		SupabaseURL:           "https://project.supabase.co",
-		SupabaseServiceKey:    "service-role-key",
-		SupabaseStorageBucket: "letsgo-files",
+		SupabaseURL:        "https://project.supabase.co",
+		SupabaseServiceKey: "service-role-key",
 	}
 	if err := config.ValidateSupabaseStorage(); err != nil {
 		t.Fatalf("complete Supabase Storage config rejected: %v", err)
@@ -43,7 +42,7 @@ func TestValidateSupabaseStorageRequiresURLAndServiceKeyTogether(t *testing.T) {
 		t.Fatal("partial Supabase Storage config should be rejected")
 	}
 
-	config = &Config{VercelRuntime: true, SupabaseStorageBucket: "letsgo-files"}
+	config = &Config{VercelRuntime: true}
 	if err := config.ValidateSupabaseStorage(); err == nil {
 		t.Fatal("Vercel runtime should require Supabase Storage credentials")
 	}

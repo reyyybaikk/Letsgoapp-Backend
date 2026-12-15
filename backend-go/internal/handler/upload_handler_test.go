@@ -57,7 +57,6 @@ func TestServeFileReturnsNotFoundForMissingSupabaseObject(t *testing.T) {
 	store, err := storage.NewSupabaseStorageStore(storage.SupabaseStorageConfig{
 		URL:        server.URL,
 		ServiceKey: "test-key",
-		Bucket:     "letsgo-files",
 	})
 	if err != nil {
 		t.Fatalf("NewSupabaseStorageStore() error = %v", err)

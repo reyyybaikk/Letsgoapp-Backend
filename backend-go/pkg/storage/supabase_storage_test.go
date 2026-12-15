@@ -25,7 +25,7 @@ func TestSupabaseStorageUploadDownloadAndDelete(t *testing.T) {
 
 		switch {
 		case r.Method == http.MethodPost &&
-			r.URL.Path == "/storage/v1/object/letsgo-files/transaction-inspection/transaction-1/photo test.jpg":
+			r.URL.Path == "/storage/v1/object/transaction-inspection/transaction-1/photo test.jpg":
 			if r.Header.Get("Content-Type") != "image/jpeg" {
 				t.Errorf("upload Content-Type = %q, want image/jpeg", r.Header.Get("Content-Type"))
 			}
@@ -42,14 +42,14 @@ func TestSupabaseStorageUploadDownloadAndDelete(t *testing.T) {
 			objectExists = true
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet &&
-			r.URL.Path == "/storage/v1/object/letsgo-files/transaction-inspection/transaction-1/photo test.jpg":
+			r.URL.Path == "/storage/v1/object/transaction-inspection/transaction-1/photo test.jpg":
 			if !objectExists {
 				http.NotFound(w, r)
 				return
 			}
 			w.Header().Set("Content-Type", "image/jpeg")
 			_, _ = io.WriteString(w, fileContents)
-		case r.Method == http.MethodDelete && r.URL.Path == "/storage/v1/object/letsgo-files":
+		case r.Method == http.MethodDelete && r.URL.Path == "/storage/v1/object/transaction-inspection":
 			var request struct {
 				Prefixes []string `json:"prefixes"`
 			}
@@ -57,7 +57,7 @@ func TestSupabaseStorageUploadDownloadAndDelete(t *testing.T) {
 				t.Errorf("decode delete request: %v", err)
 			}
 			if len(request.Prefixes) != 1 ||
-				request.Prefixes[0] != "transaction-inspection/transaction-1/photo test.jpg" {
+				request.Prefixes[0] != "transaction-1/photo test.jpg" {
 				t.Errorf("delete prefixes = %#v", request.Prefixes)
 			}
 			objectExists = false
@@ -71,7 +71,6 @@ func TestSupabaseStorageUploadDownloadAndDelete(t *testing.T) {
 	store, err := NewSupabaseStorageStore(SupabaseStorageConfig{
 		URL:        server.URL,
 		ServiceKey: serviceKey,
-		Bucket:     "letsgo-files",
 	})
 	if err != nil {
 		t.Fatalf("NewSupabaseStorageStore() error = %v", err)
@@ -101,7 +100,6 @@ func TestSupabaseStorageMissingObjectIsRecognized(t *testing.T) {
 	store, err := NewSupabaseStorageStore(SupabaseStorageConfig{
 		URL:        server.URL,
 		ServiceKey: "test-key",
-		Bucket:     "letsgo-files",
 	})
 	if err != nil {
 		t.Fatalf("NewSupabaseStorageStore() error = %v", err)
@@ -112,14 +110,49 @@ func TestSupabaseStorageMissingObjectIsRecognized(t *testing.T) {
 	}
 }
 
-func TestSupabaseObjectNameRejectsUnsafeReferences(t *testing.T) {
+func TestSupabaseObjectLocationMapsReferencesToExistingBuckets(t *testing.T) {
+	tests := []struct {
+		reference string
+		bucket    string
+		object    string
+	}{
+		{
+			reference: DocumentReference("transaction-1", "report.pdf"),
+			bucket:    "transaction-documents",
+			object:    "transaction-1/report.pdf",
+		},
+		{
+			reference: SignatureReference("transaction-1", "approval.png"),
+			bucket:    "transaction-signatures",
+			object:    "transaction-1/approval.png",
+		},
+		{
+			reference: InspectionReference("transaction-1", "photo.webp"),
+			bucket:    "transaction-inspection",
+			object:    "transaction-1/photo.webp",
+		},
+	}
+	for _, test := range tests {
+		bucket, object, err := supabaseObjectLocation(test.reference)
+		if err != nil {
+			t.Errorf("supabaseObjectLocation(%q) error = %v", test.reference, err)
+			continue
+		}
+		if bucket != test.bucket || object != test.object {
+			t.Errorf("supabaseObjectLocation(%q) = (%q, %q), want (%q, %q)",
+				test.reference, bucket, object, test.bucket, test.object)
+		}
+	}
+}
+
+func TestSupabaseObjectLocationRejectsUnsafeReferences(t *testing.T) {
 	for _, reference := range []string{
 		"storage://transaction-documents/../secret.pdf",
 		"storage://transaction-inspection/transaction-1/",
 		"storage://unknown/transaction-1/photo.jpg",
 	} {
-		if _, err := supabaseObjectName(reference); err == nil {
-			t.Errorf("supabaseObjectName(%q) error = nil, want error", reference)
+		if _, _, err := supabaseObjectLocation(reference); err == nil {
+			t.Errorf("supabaseObjectLocation(%q) error = nil, want error", reference)
 		}
 	}
 }
@@ -135,7 +168,6 @@ func TestSupabaseUploadInfersContentTypeFromFilename(t *testing.T) {
 	store, err := NewSupabaseStorageStore(SupabaseStorageConfig{
 		URL:        server.URL,
 		ServiceKey: "test-key",
-		Bucket:     "letsgo-files",
 	})
 	if err != nil {
 		t.Fatalf("NewSupabaseStorageStore() error = %v", err)
