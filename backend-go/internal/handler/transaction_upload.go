@@ -29,10 +29,14 @@ const maxSignatureBytes = 5 << 20
 const maxPhotoBytes = 10 << 20
 
 func imageContentType(extension string) string {
-	if strings.EqualFold(extension, "jpg") || strings.EqualFold(extension, "jpeg") {
+	switch strings.ToLower(strings.TrimPrefix(extension, ".")) {
+	case "jpg", "jpeg":
 		return "image/jpeg"
+	case "webp":
+		return "image/webp"
+	default:
+		return "image/png"
 	}
-	return "image/png"
 }
 
 // allowedImageExtensions memetakan MIME yang diizinkan ke ekstensi berkas.
@@ -44,7 +48,7 @@ var allowedImageExtensions = map[string]string{
 }
 
 // validateImageUpload memeriksa ukuran dan jenis berkas gambar.
-func validateImageUpload(c *gin.Context, maxBytes int64) (string, bool) {
+func validateImageUpload(c *gin.Context, maxBytes int64, allowWebP bool) (string, bool) {
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Berkas wajib diunggah pada field 'file'."})
@@ -74,11 +78,25 @@ func validateImageUpload(c *gin.Context, maxBytes int64) (string, bool) {
 	if !ok {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
-			"message": "Format berkas harus JPEG, PNG, atau WEBP.",
+			"message": imageUploadFormatMessage(allowWebP),
+		})
+		return "", false
+	}
+	if ext == "webp" && !allowWebP {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": imageUploadFormatMessage(false),
 		})
 		return "", false
 	}
 	return ext, true
+}
+
+func imageUploadFormatMessage(allowWebP bool) string {
+	if allowWebP {
+		return "Format berkas harus JPEG, PNG, atau WEBP."
+	}
+	return "Format berkas harus JPEG atau PNG."
 }
 
 // ---------------------------------------------------------------------------
@@ -212,7 +230,7 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 		return
 	}
 
-	ext, ok := validateImageUpload(c, maxSignatureBytes)
+	ext, ok := validateImageUpload(c, maxSignatureBytes, false)
 	if !ok {
 		return
 	}
@@ -619,7 +637,7 @@ func (h *TransactionHandler) UploadInspectionPhoto(c *gin.Context) {
 		return
 	}
 
-	ext, ok := validateImageUpload(c, maxPhotoBytes)
+	ext, ok := validateImageUpload(c, maxPhotoBytes, true)
 	if !ok {
 		return
 	}

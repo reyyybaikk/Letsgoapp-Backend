@@ -28,7 +28,6 @@ type Config struct {
 	WhacenterRecipient       string
 	FirebaseProjectID        string
 	FirebaseCredentialsFile  string
-	SupabaseStorageBucket    string
 	VercelRuntime            bool
 }
 
@@ -61,7 +60,6 @@ func LoadConfig() *Config {
 		WhacenterRecipient:       getEnv("WHACENTER_RECIPIENT", ""),
 		FirebaseProjectID:        getEnv("FIREBASE_PROJECT_ID", ""),
 		FirebaseCredentialsFile:  getEnv("FIREBASE_CREDENTIALS_FILE", ""),
-		SupabaseStorageBucket:    getEnv("SUPABASE_STORAGE_BUCKET", "letsgo-files"),
 		VercelRuntime:            getEnv("VERCEL", "") == "1",
 	}
 
@@ -89,9 +87,6 @@ func (cfg *Config) ValidateSupabaseStorage() error {
 	}
 	if cfg.VercelRuntime && !urlSet {
 		return errors.New("Supabase Storage wajib di Vercel: isi SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY")
-	}
-	if strings.TrimSpace(cfg.SupabaseStorageBucket) == "" {
-		return errors.New("SUPABASE_STORAGE_BUCKET tidak boleh kosong")
 	}
 	return nil
 }

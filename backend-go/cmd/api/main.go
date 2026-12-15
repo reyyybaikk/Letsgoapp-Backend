@@ -30,7 +30,6 @@ func main() {
 		supabaseStore, err := storage.NewSupabaseStorageStore(storage.SupabaseStorageConfig{
 			URL:        cfg.SupabaseURL,
 			ServiceKey: cfg.SupabaseServiceKey,
-			Bucket:     cfg.SupabaseStorageBucket,
 		})
 		if err != nil {
 			log.Fatalf("Gagal menyiapkan Supabase Storage: %v", err)

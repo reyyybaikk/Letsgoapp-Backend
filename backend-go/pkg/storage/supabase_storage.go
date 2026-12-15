@@ -20,14 +20,12 @@ var ErrSupabaseObjectNotFound = errors.New(supabaseStorageObjectNotFoundMessage)
 type SupabaseStorageConfig struct {
 	URL        string
 	ServiceKey string
-	Bucket     string
 }
 
 type SupabaseStorageStore struct {
 	client     *http.Client
 	baseURL    *url.URL
 	serviceKey string
-	bucket     string
 }
 
 func NewSupabaseStorageStore(cfg SupabaseStorageConfig) (*SupabaseStorageStore, error) {
@@ -46,24 +44,19 @@ func NewSupabaseStorageStore(cfg SupabaseStorageConfig) (*SupabaseStorageStore, 
 	if strings.TrimSpace(cfg.ServiceKey) == "" {
 		return nil, fmt.Errorf("Supabase service role key is required for file storage")
 	}
-	bucket := strings.TrimSpace(cfg.Bucket)
-	if bucket == "" || strings.Contains(bucket, "/") {
-		return nil, fmt.Errorf("Supabase Storage bucket must be a non-empty bucket name")
-	}
 	return &SupabaseStorageStore{
 		client:     &http.Client{},
 		baseURL:    baseURL,
 		serviceKey: strings.TrimSpace(cfg.ServiceKey),
-		bucket:     bucket,
 	}, nil
 }
 
 func (s *SupabaseStorageStore) UploadFile(ctx context.Context, reference, filename, contentType string, source io.Reader) (string, error) {
-	objectName, err := supabaseObjectName(reference)
+	bucket, objectName, err := supabaseObjectLocation(reference)
 	if err != nil {
 		return "", err
 	}
-	objectURL := s.objectURL(objectName)
+	objectURL := s.objectURL(bucket, objectName)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, objectURL, source)
 	if err != nil {
 		return "", fmt.Errorf("create Supabase Storage upload request: %w", err)
@@ -90,11 +83,11 @@ func (s *SupabaseStorageStore) UploadFile(ctx context.Context, reference, filena
 }
 
 func (s *SupabaseStorageStore) DownloadReference(ctx context.Context, reference string) ([]byte, DriveFile, error) {
-	objectName, err := supabaseObjectName(reference)
+	bucket, objectName, err := supabaseObjectLocation(reference)
 	if err != nil {
 		return nil, DriveFile{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.objectURL(objectName), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.objectURL(bucket, objectName), nil)
 	if err != nil {
 		return nil, DriveFile{}, fmt.Errorf("create Supabase Storage download request: %w", err)
 	}
@@ -116,14 +109,14 @@ func (s *SupabaseStorageStore) DownloadReference(ctx context.Context, reference 
 		return nil, DriveFile{}, fmt.Errorf("read Supabase Storage download response: %w", err)
 	}
 	return data, DriveFile{
-		ID:       objectName,
+		ID:       bucket + "/" + objectName,
 		Name:     pathBase(objectName),
 		MimeType: response.Header.Get("Content-Type"),
 	}, nil
 }
 
 func (s *SupabaseStorageStore) DeleteReference(ctx context.Context, reference string) error {
-	objectName, err := supabaseObjectName(reference)
+	bucket, objectName, err := supabaseObjectLocation(reference)
 	if err != nil {
 		return err
 	}
@@ -132,7 +125,7 @@ func (s *SupabaseStorageStore) DeleteReference(ctx context.Context, reference st
 		return fmt.Errorf("encode Supabase Storage delete request: %w", err)
 	}
 	endpoint := *s.baseURL
-	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/storage/v1/object/" + s.bucket
+	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/storage/v1/object/" + bucket
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint.String(), bytes.NewReader(payload))
 	if err != nil {
 		return fmt.Errorf("create Supabase Storage delete request: %w", err)
@@ -154,9 +147,9 @@ func (s *SupabaseStorageStore) DeleteReference(ctx context.Context, reference st
 	return nil
 }
 
-func (s *SupabaseStorageStore) objectURL(objectName string) string {
+func (s *SupabaseStorageStore) objectURL(bucket, objectName string) string {
 	endpoint := *s.baseURL
-	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/storage/v1/object/" + s.bucket + "/" + objectName
+	endpoint.Path = strings.TrimRight(endpoint.Path, "/") + "/storage/v1/object/" + bucket + "/" + objectName
 	return endpoint.String()
 }
 
@@ -165,24 +158,32 @@ func (s *SupabaseStorageStore) authorize(req *http.Request) {
 	req.Header.Set("Authorization", "Bearer "+s.serviceKey)
 }
 
-func supabaseObjectName(reference string) (string, error) {
-	for _, prefix := range []string{RefSignature, RefDocument, RefInspection} {
-		if !strings.HasPrefix(reference, prefix) {
+func supabaseObjectLocation(reference string) (string, string, error) {
+	buckets := []struct {
+		referencePrefix string
+		bucket          string
+	}{
+		{referencePrefix: RefSignature, bucket: "transaction-signatures"},
+		{referencePrefix: RefDocument, bucket: "transaction-documents"},
+		{referencePrefix: RefInspection, bucket: "transaction-inspection"},
+	}
+	for _, mapping := range buckets {
+		if !strings.HasPrefix(reference, mapping.referencePrefix) {
 			continue
 		}
-		relative := strings.TrimPrefix(reference, prefix)
-		segments := strings.Split(relative, "/")
-		if relative == "" {
+		objectName := strings.TrimPrefix(reference, mapping.referencePrefix)
+		segments := strings.Split(objectName, "/")
+		if objectName == "" {
 			break
 		}
 		for _, segment := range segments {
 			if segment == "" || segment == "." || segment == ".." {
-				return "", fmt.Errorf("invalid Supabase Storage reference")
+				return "", "", fmt.Errorf("invalid Supabase Storage reference")
 			}
 		}
-		return strings.TrimSuffix(strings.TrimPrefix(prefix, "storage://"), "/") + "/" + relative, nil
+		return mapping.bucket, objectName, nil
 	}
-	return "", fmt.Errorf("unsupported Supabase Storage reference")
+	return "", "", fmt.Errorf("unsupported Supabase Storage reference")
 }
 
 func readSupabaseStorageError(response *http.Response) error {
