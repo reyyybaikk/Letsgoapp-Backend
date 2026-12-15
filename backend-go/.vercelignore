@@ -1,0 +1,8 @@
+.env
+.env.*
+uploads/
+letsgo-api
+letsgo-api.exe
+*.exe
+*.test
+*.out
