@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -38,23 +39,42 @@ func TestGoogleDriveUploadAndMaterializeByStorageReference(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/drive/v3/files/"+fileID:
 			_, _ = io.WriteString(w, `{"id":"file-123","name":"photo.jpg","mimeType":"image/jpeg"}`)
 		case r.Method == http.MethodPost && r.URL.Path == "/upload/drive/v3/files":
-			if err := r.ParseMultipartForm(1 << 20); err != nil {
-				t.Errorf("parse multipart upload: %v", err)
+			mediaType, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil || mediaType != "multipart/related" || params["boundary"] == "" {
+				t.Errorf("upload Content-Type = %q, err = %v; want multipart/related with boundary", r.Header.Get("Content-Type"), err)
 				http.Error(w, "bad multipart", http.StatusBadRequest)
 				return
 			}
-			if err := json.Unmarshal([]byte(r.FormValue("metadata")), &uploadedMetadata); err != nil {
+			reader := multipart.NewReader(r.Body, params["boundary"])
+			metadataPart, err := reader.NextPart()
+			if err != nil {
+				t.Errorf("read metadata part: %v", err)
+				http.Error(w, "missing metadata", http.StatusBadRequest)
+				return
+			}
+			if metadataPart.Header.Get("Content-Type") != "application/json; charset=UTF-8" {
+				t.Errorf("metadata Content-Type = %q", metadataPart.Header.Get("Content-Type"))
+			}
+			metadataBytes, err := io.ReadAll(metadataPart)
+			if err != nil {
+				t.Errorf("read metadata: %v", err)
+				http.Error(w, "bad metadata", http.StatusBadRequest)
+				return
+			}
+			if err := json.Unmarshal(metadataBytes, &uploadedMetadata); err != nil {
 				t.Errorf("decode metadata: %v", err)
 				http.Error(w, "bad metadata", http.StatusBadRequest)
 				return
 			}
-			media, header, err := r.FormFile("media")
+			media, err := reader.NextPart()
 			if err != nil {
 				t.Errorf("read media part: %v", err)
 				http.Error(w, "missing media", http.StatusBadRequest)
 				return
 			}
-			defer media.Close()
+			if media.Header.Get("Content-Type") != "image/jpeg" {
+				t.Errorf("media Content-Type = %q", media.Header.Get("Content-Type"))
+			}
 			mediaBytes, err := io.ReadAll(media)
 			if err != nil {
 				t.Errorf("read media: %v", err)
@@ -62,11 +82,10 @@ func TestGoogleDriveUploadAndMaterializeByStorageReference(t *testing.T) {
 			if string(mediaBytes) != string(fileContents) {
 				t.Errorf("uploaded bytes = %q, want %q", mediaBytes, fileContents)
 			}
-			uploaded = true
-			_, params, err := mime.ParseMediaType(header.Header.Get("Content-Disposition"))
-			if err != nil || params["filename"] != "photo.jpg" {
-				t.Errorf("media filename = %q, err = %v", params["filename"], err)
+			if _, err := reader.NextPart(); err != io.EOF {
+				t.Errorf("unexpected extra multipart part, err = %v", err)
 			}
+			uploaded = true
 			_, _ = io.WriteString(w, `{"id":"file-123"}`)
 		case r.Method == http.MethodDelete && r.URL.Path == "/drive/v3/files/"+fileID:
 			w.WriteHeader(http.StatusNoContent)
