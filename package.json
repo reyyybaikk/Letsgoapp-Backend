@@ -1,21 +1,4 @@
 {
-<<<<<<< HEAD
-  "name": "project-letsgo-app",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
-  "scripts": {
-    "test": "npm --prefix Backend_LetsGoApp test",
-    "start": "npm --prefix Backend_LetsGoApp start",
-    "dev": "npm --prefix Backend_LetsGoApp run dev"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
-  "dependencies": {
-    "exceljs": "^4.4.0"
-=======
   "name": "letsgo-backend-api",
   "version": "1.0.0",
   "description": "REST API Backend Lets Go Monitoring 2026 - PT PLN UPKAL 2",
@@ -35,6 +18,5 @@
     "multer": "^1.4.5-lts.1",
     "pdfkit": "^0.20.2",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
->>>>>>> 61235ac59db66d4f3e40b6afc0a52d2edbc79128
   }
 }
