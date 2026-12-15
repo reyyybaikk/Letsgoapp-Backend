@@ -119,7 +119,6 @@ func (s *GoogleDriveStore) UploadFile(ctx context.Context, reference, filename, 
 		return "", fmt.Errorf("encode Google Drive file metadata: %w", err)
 	}
 	metadataHeader := make(textproto.MIMEHeader)
-	metadataHeader.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": "metadata"}))
 	metadataHeader.Set("Content-Type", "application/json; charset=UTF-8")
 	metadataPart, err := writer.CreatePart(metadataHeader)
 	if err != nil {
@@ -129,7 +128,6 @@ func (s *GoogleDriveStore) UploadFile(ctx context.Context, reference, filename, 
 		return "", fmt.Errorf("write Google Drive file metadata: %w", err)
 	}
 	mediaHeader := make(textproto.MIMEHeader)
-	mediaHeader.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": "media", "filename": filename}))
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
@@ -150,7 +148,9 @@ func (s *GoogleDriveStore) UploadFile(ctx context.Context, reference, filename, 
 	if err != nil {
 		return "", fmt.Errorf("create Google Drive upload request: %w", err)
 	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Content-Type", mime.FormatMediaType("multipart/related", map[string]string{
+		"boundary": writer.Boundary(),
+	}))
 
 	var response struct {
 		ID string `json:"id"`
