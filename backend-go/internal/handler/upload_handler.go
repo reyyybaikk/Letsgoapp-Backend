@@ -31,7 +31,7 @@ func (h *UploadHandler) UploadFile(c *gin.Context) {
 
 	ext := filepath.Ext(file.Filename)
 	uniqueFilename := fmt.Sprintf("upload_%d%s", time.Now().UnixNano(), ext)
-	if storage.DriveEnabled() {
+	if storage.CloudStorageEnabled() {
 		opened, err := file.Open()
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Gagal membuka file unggahan."})
@@ -41,7 +41,7 @@ func (h *UploadHandler) UploadFile(c *gin.Context) {
 		fileURL, err := storage.UploadStandalone(c.Request.Context(), uniqueFilename, mime.TypeByExtension(ext), opened)
 		if err != nil {
 			_ = c.Error(err)
-			c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah file ke Google Drive."})
+			c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah file ke penyimpanan."})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{
@@ -83,12 +83,14 @@ func (h *UploadHandler) ServeFile(c *gin.Context) {
 	}
 	data, contentType, err := storage.ReadFile(c.Request.Context(), reference)
 	if err != nil {
-		if errors.Is(err, storage.ErrDriveFileNotFound) || errors.Is(err, os.ErrNotExist) {
+		if errors.Is(err, storage.ErrDriveFileNotFound) ||
+			errors.Is(err, storage.ErrSupabaseObjectNotFound) ||
+			errors.Is(err, os.ErrNotExist) {
 			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "File tidak ditemukan."})
 			return
 		}
 		_ = c.Error(err)
-		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "File belum dapat dibaca dari Google Drive."})
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "File belum dapat dibaca dari penyimpanan."})
 		return
 	}
 	if contentType == "" {

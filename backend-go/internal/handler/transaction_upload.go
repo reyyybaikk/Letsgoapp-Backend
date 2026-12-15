@@ -246,10 +246,10 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 	if err != nil {
 		_ = os.Remove(filepath.Join(dir, filename))
 		_ = c.Error(err)
-		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah tanda tangan ke Google Drive."})
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah tanda tangan ke penyimpanan file."})
 		return
 	}
-	if storage.DriveEnabled() {
+	if storage.CloudStorageEnabled() {
 		_ = os.Remove(filepath.Join(dir, filename))
 	}
 
@@ -372,7 +372,7 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 		reference, err = storage.UploadBytes(c.Request.Context(), reference, filename, "image/png", placeholder)
 		if err != nil {
 			_ = c.Error(err)
-			c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah catatan tanda tangan digital ke Google Drive."})
+			c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah catatan tanda tangan digital ke penyimpanan file."})
 			return
 		}
 		if err := h.recordTUG34SecondarySignature(c, &tx, *actorID(c), stage, reference, signerAccountName(claims)); err != nil {
@@ -430,7 +430,7 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 	reference, err = storage.UploadBytes(c.Request.Context(), reference, filename, "image/png", placeholder.Bytes())
 	if err != nil {
 		_ = c.Error(err)
-		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah catatan tanda tangan digital ke Google Drive."})
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah catatan tanda tangan digital ke penyimpanan file."})
 		return
 	}
 	function := "record_transaction_signature"
@@ -646,10 +646,10 @@ func (h *TransactionHandler) UploadInspectionPhoto(c *gin.Context) {
 	if err != nil {
 		_ = os.Remove(filepath.Join(dir, filename))
 		_ = c.Error(err)
-		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah foto ke Google Drive."})
+		c.JSON(http.StatusBadGateway, gin.H{"success": false, "message": "Gagal mengunggah foto ke penyimpanan file."})
 		return
 	}
-	if storage.DriveEnabled() {
+	if storage.CloudStorageEnabled() {
 		_ = os.Remove(filepath.Join(dir, filename))
 	}
 

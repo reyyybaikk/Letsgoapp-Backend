@@ -105,6 +105,7 @@ func TestGoogleDriveUploadAndMaterializeByStorageReference(t *testing.T) {
 	SetLocalStorageRoot(t.TempDir())
 	t.Cleanup(func() {
 		SetGoogleDriveStore(nil)
+		SetSupabaseStorageStore(nil)
 		SetLocalStorageRoot(defaultLocalRoot)
 	})
 

@@ -858,9 +858,9 @@ func (h *TransactionHandler) publishTransaction(c *gin.Context, tx *model.Transa
 	reference, err = storage.UploadFile(ctx, reference, absolute, "application/pdf")
 	if err != nil {
 		_ = os.Remove(absolute)
-		return nil, fmt.Errorf("gagal mengunggah PDF ke Google Drive: %w", err)
+		return nil, fmt.Errorf("gagal mengunggah PDF ke penyimpanan file: %w", err)
 	}
-	if storage.DriveEnabled() {
+	if storage.CloudStorageEnabled() {
 		defer os.Remove(absolute)
 	}
 	var tug3Absolute string
@@ -879,21 +879,21 @@ func (h *TransactionHandler) publishTransaction(c *gin.Context, tx *model.Transa
 			_ = os.Remove(absolute)
 			_ = os.Remove(tug3Absolute)
 			_ = storage.DeleteReference(context.Background(), reference)
-			return nil, fmt.Errorf("gagal mengunggah PDF TUG-3 ke Google Drive: %w", err)
+			return nil, fmt.Errorf("gagal mengunggah PDF TUG-3 ke penyimpanan file: %w", err)
 		}
-		if storage.DriveEnabled() {
+		if storage.CloudStorageEnabled() {
 			defer os.Remove(tug3Absolute)
 		}
 	}
 	removeGeneratedFiles := func() {
 		_ = os.Remove(absolute)
 		if deleteErr := storage.DeleteReference(context.Background(), reference); deleteErr != nil {
-			slog.Error("failed to remove uncommitted Google Drive PDF", "error", deleteErr)
+			slog.Error("failed to remove uncommitted PDF from file storage", "error", deleteErr)
 		}
 		if tug3Absolute != "" {
 			_ = os.Remove(tug3Absolute)
 			if deleteErr := storage.DeleteReference(context.Background(), tug3Reference); deleteErr != nil {
-				slog.Error("failed to remove uncommitted Google Drive TUG-3 PDF", "error", deleteErr)
+				slog.Error("failed to remove uncommitted TUG-3 PDF from file storage", "error", deleteErr)
 			}
 		}
 	}

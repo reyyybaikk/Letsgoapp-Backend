@@ -28,24 +28,23 @@ func TestParseCORSOriginsAcceptsOnlySpecificOrigins(t *testing.T) {
 	}
 }
 
-func TestValidateGoogleDriveRequiresCompleteOAuthConfiguration(t *testing.T) {
+func TestValidateSupabaseStorageRequiresURLAndServiceKeyTogether(t *testing.T) {
 	config := &Config{
-		GoogleDriveClientID:     "client-id",
-		GoogleDriveClientSecret: "client-secret",
-		GoogleDriveRefreshToken: "refresh-token",
-		GoogleDriveFolderID:     "folder-id",
+		SupabaseURL:           "https://project.supabase.co",
+		SupabaseServiceKey:    "service-role-key",
+		SupabaseStorageBucket: "letsgo-files",
 	}
-	if err := config.ValidateGoogleDrive(); err != nil {
-		t.Fatalf("complete Google Drive config rejected: %v", err)
-	}
-
-	config.GoogleDriveRefreshToken = ""
-	if err := config.ValidateGoogleDrive(); err == nil {
-		t.Fatal("partial Google Drive config should be rejected")
+	if err := config.ValidateSupabaseStorage(); err != nil {
+		t.Fatalf("complete Supabase Storage config rejected: %v", err)
 	}
 
-	config = &Config{VercelRuntime: true}
-	if err := config.ValidateGoogleDrive(); err == nil {
-		t.Fatal("Vercel runtime should require Google Drive config")
+	config.SupabaseServiceKey = ""
+	if err := config.ValidateSupabaseStorage(); err == nil {
+		t.Fatal("partial Supabase Storage config should be rejected")
+	}
+
+	config = &Config{VercelRuntime: true, SupabaseStorageBucket: "letsgo-files"}
+	if err := config.ValidateSupabaseStorage(); err == nil {
+		t.Fatal("Vercel runtime should require Supabase Storage credentials")
 	}
 }

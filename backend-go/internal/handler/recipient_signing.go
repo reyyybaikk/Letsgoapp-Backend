@@ -859,7 +859,7 @@ func (h *RecipientSigningHandler) Confirm(c *gin.Context) {
 		reference, err = storage.UploadFile(c.Request.Context(), reference, absolutePath, "image/png")
 		if err != nil {
 			_ = os.Remove(absolutePath)
-			return fmt.Errorf("upload external recipient signature to Google Drive: %w", err)
+			return fmt.Errorf("upload external recipient signature to file storage: %w", err)
 		}
 		fileCreated = true
 		signedAt := time.Now().UTC()
@@ -979,7 +979,7 @@ func (h *RecipientSigningHandler) Confirm(c *gin.Context) {
 		h.writeWorkflowError(c, err)
 		return
 	}
-	if fileCreated && storage.DriveEnabled() {
+	if fileCreated && storage.CloudStorageEnabled() {
 		_ = os.Remove(absolutePath)
 	}
 	invalidateAfterWrite()
