@@ -28,12 +28,7 @@ func NewItemHandler(db *gorm.DB) *ItemHandler {
 func (h *ItemHandler) SearchItems(c *gin.Context) {
 	q := c.Query("q")
 	categoryIDStr := c.Query("category_id")
-	limitStr := c.DefaultQuery("limit", "30")
-
-	limit, _ := strconv.Atoi(limitStr)
-	if limit <= 0 || limit > 200 {
-		limit = 30
-	}
+	page, limit, offset := searchItemsPagination(c.DefaultQuery("page", "1"), c.DefaultQuery("limit", "30"))
 
 	var userRole string
 	var userWarehouseID string
@@ -48,49 +43,93 @@ func (h *ItemHandler) SearchItems(c *gin.Context) {
 	}
 
 	cacheKey := fmt.Sprintf(
-		"items:%s:%s:%d:%s:%s:%t",
-		q, categoryIDStr, limit, userRole, userWarehouseID, viewAllWarehouses,
+		"items:%s:%s:%d:%d:%s:%s:%t",
+		q, categoryIDStr, page, limit, userRole, userWarehouseID, viewAllWarehouses,
 	)
 	if cached, ok := cache.GlobalCache.Get(cacheKey); ok {
 		c.JSON(http.StatusOK, cached)
 		return
 	}
 
-	query := h.db.Preload("Category").Where("is_active = ?", true)
-	if claims, ok := c.Get("user"); ok &&
-		!middleware.IsGlobalRole(claims.(*utils.JWTClaims)) &&
-		!claims.(*utils.JWTClaims).GlobalWarehouseVisibility {
-		_ = userRole // used in cache key
-		query = query.Joins("JOIN inventories scope_inventory ON scope_inventory.item_id = items.id AND scope_inventory.warehouse_id = ?", userWarehouseID)
+	buildQuery := func() *gorm.DB {
+		query := h.db.Model(&model.Item{}).Where("items.is_active = ?", true)
+		if claims, ok := c.Get("user"); ok &&
+			!middleware.IsGlobalRole(claims.(*utils.JWTClaims)) &&
+			!claims.(*utils.JWTClaims).GlobalWarehouseVisibility {
+			query = query.Joins("JOIN inventories scope_inventory ON scope_inventory.item_id = items.id AND scope_inventory.warehouse_id = ?", userWarehouseID)
+		}
+
+		if q != "" {
+			search := "%" + q + "%"
+			query = query.Where("items.name ILIKE ? OR items.item_code ILIKE ?", search, search)
+		}
+
+		if categoryIDStr != "" {
+			if catID, err := strconv.Atoi(categoryIDStr); err == nil {
+				query = query.Where("items.category_id = ?", catID)
+			}
+		}
+		return query
 	}
 
-	if q != "" {
-		search := "%" + q + "%"
-		query = query.Where("name ILIKE ? OR item_code ILIKE ?", search, search)
-	}
-
-	if categoryIDStr != "" {
-		if catID, err := strconv.Atoi(categoryIDStr); err == nil {
-			query = query.Where("category_id = ?", catID)
+	var total int64
+	if page == 1 {
+		if err := buildQuery().Distinct("items.id").Count(&total).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Katalog material belum dapat dimuat."})
+			return
 		}
 	}
 
 	var items []model.Item
-	if err := query.Limit(limit).Find(&items).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
+	if err := buildQuery().
+		Preload("Category").
+		Distinct().
+		Order("items.name ASC, items.id ASC").
+		Offset(offset).
+		Limit(limit + 1).
+		Find(&items).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Katalog material belum dapat dimuat."})
 		return
 	}
 
+	items, hasMore := trimItemPage(items, limit)
+	totalPages := 0
+	if page == 1 && total > 0 {
+		totalPages = int((total + int64(limit) - 1) / int64(limit))
+	}
 	response := gin.H{
-		"success": true,
-		"items":   items,
-		// Frontend membaca `total` sebagai integer non-null; dikirim eksplisit
-		// agar tidak jatuh ke nilai default 0.
-		"total": len(items),
-		"limit": limit,
+		"success":     true,
+		"items":       items,
+		"total":       total,
+		"page":        page,
+		"limit":       limit,
+		"total_pages": totalPages,
+		"has_more":    hasMore,
 	}
 	cache.GlobalCache.Set(cacheKey, response, 1*time.Minute)
 	c.JSON(http.StatusOK, response)
+}
+
+func searchItemsPagination(pageRaw, limitRaw string) (page, limit, offset int) {
+	page, _ = strconv.Atoi(pageRaw)
+	if page < 1 {
+		page = 1
+	}
+	if page > 1_000_000 {
+		page = 1_000_000
+	}
+	limit, _ = strconv.Atoi(limitRaw)
+	if limit <= 0 || limit > 200 {
+		limit = 30
+	}
+	return page, limit, (page - 1) * limit
+}
+
+func trimItemPage(items []model.Item, limit int) ([]model.Item, bool) {
+	if len(items) <= limit {
+		return items, false
+	}
+	return items[:limit], true
 }
 
 func (h *ItemHandler) GetItemByCode(c *gin.Context) {
