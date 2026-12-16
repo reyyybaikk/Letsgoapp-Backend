@@ -1355,7 +1355,7 @@ func (h *TransactionHandler) renderTransactionPdf(
 			ctx = c.Request.Context()
 		}
 		// Render form TUG-4 (Berita Acara Pemeriksaan Barang)
-		return renderTUG4TransactionPdf(ctx, tx, docNumber, signers, verificationQRCode)
+		return renderTUG4TransactionPdf(ctx, tx, docNumber, signers)
 	}
 	docNumber := "-"
 	if tx.DocNumber != nil && *tx.DocNumber != "" {
@@ -1501,7 +1501,6 @@ func renderTUG4TransactionPdf(
 	tx *model.Transaction,
 	docNumber string,
 	signers []tug9SignatureVerification,
-	verificationQRCode []byte,
 ) ([]byte, error) {
 	formValue := func(value *string) string {
 		if value == nil {
@@ -1550,7 +1549,6 @@ func renderTUG4TransactionPdf(
 		NarrationText:      narration,
 		ApprovalName:       tug34ManagerName(tx),
 		ApprovalTitle:      tug34ManagerTitle(tx),
-		VerificationQRCode: verificationQRCode,
 		DigitalSigners:     tug34DigitalPDFSigners(signers),
 	}
 

@@ -2,7 +2,6 @@ package handler
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -539,16 +538,20 @@ func TestRenderTUG4TransactionPdf(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateQRCode(TUG-4): %v", err)
 	}
-	pdfBytes, err := renderTUG4TransactionPdf(context.Background(), tx, docNumber, signers, documentQRCode)
+	handler := &TransactionHandler{}
+	pdfBytes, err := handler.renderTransactionPdf(nil, tx, documentQRCode, signers)
 	if err != nil {
-		t.Fatalf("renderTUG4TransactionPdf gagal: %v", err)
+		t.Fatalf("renderTransactionPdf TUG-4 gagal: %v", err)
 	}
 	if len(pdfBytes) == 0 {
 		t.Fatalf("hasil PDF TUG-4 kosong")
 	}
-	minimumImageCount := len(signers) + 1
-	if imageCount := bytes.Count(pdfBytes, []byte("/Subtype/Image")); imageCount < minimumImageCount {
-		t.Fatalf("PDF TUG-4 tidak menyertakan QR dokumen dan %d QR tanda tangan: hanya %d dari minimal %d gambar",
-			len(signers), imageCount, minimumImageCount)
+	pdfWithoutDocumentQRCode, err := handler.renderTransactionPdf(nil, tx, nil, signers)
+	if err != nil {
+		t.Fatalf("renderTransactionPdf TUG-4 tanpa QR dokumen gagal: %v", err)
+	}
+	if got, want := bytes.Count(pdfBytes, []byte("/Subtype/Image")),
+		bytes.Count(pdfWithoutDocumentQRCode, []byte("/Subtype/Image")); got != want {
+		t.Fatalf("PDF TUG-4 menambahkan QR dokumen di header: gambar dengan QR dokumen = %d, tanpa QR = %d", got, want)
 	}
 }

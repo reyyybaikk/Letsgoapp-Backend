@@ -179,7 +179,7 @@ func TestTUG34WorkbooksEmbedOneVerificationQRCodePerDigitalSigner(t *testing.T) 
 			stage string
 			label string
 		}{
-			{stage: "approval", label: "Manager Unit Kalimantan 2"},
+			{stage: "approval", label: "Manager Unit Pelaksana Kalimantan 2"},
 			{stage: "warehouse_head", label: "TL Logistik - Sofyan Hartopo"},
 			{stage: "committee_member_1", label: "Anggota 1"},
 			{stage: "committee_member_3", label: "Anggota 3"},
@@ -218,7 +218,7 @@ func TestTUG34WorkbooksEmbedOneVerificationQRCodePerDigitalSigner(t *testing.T) 
 		}
 		defer workbook.Close()
 		for cell, want := range map[string]string{
-			"A12": "1", "B12": "Andrian Hadi Pramono", "D12": "Manager Unit Kalimantan 2",
+			"A12": "1", "B12": "Andrian Hadi Pramono", "D12": "Manager Unit Pelaksana Kalimantan 2",
 			"A13": "2", "B13": "TL Logistik - Sofyan Hartopo", "D13": "TL Logistik",
 			"A14": "3", "B14": "Anggota 1",
 			"A17": "6", "B17": "Anggota 5",
@@ -327,13 +327,12 @@ func TestTUG34WorkbooksFitTemplatePage(t *testing.T) {
 
 	t.Run("TUG-4", func(t *testing.T) {
 		data, err := buildTUG4Workbook(TUG4Form{
-			Items:              []TUG4Item{{Name: "Material", Quantity: 1}},
-			VerificationQRCode: qr,
+			Items: []TUG4Item{{Name: "Material", Quantity: 1}},
 		})
 		if err != nil {
 			t.Fatalf("buildTUG4Workbook(): %v", err)
 		}
-		assertDocumentQRCode(t, data, tug4SheetName, "H1", qr)
+		assertDocumentQRCodeAbsent(t, data, tug4SheetName, qr)
 		assertTUG4PrintLayout(t, data)
 	})
 }
@@ -348,7 +347,7 @@ func TestRenderTUG4FormIncludesManagerAndPLNServicesLogo(t *testing.T) {
 		label string
 		name  string
 	}{
-		{stage: "approval", label: "Manager Unit Kalimantan 2", name: "Andrian Hadi Pramono"},
+		{stage: "approval", label: "Manager Unit Pelaksana Kalimantan 2", name: "Andrian Hadi Pramono"},
 		{stage: "warehouse_head", label: "TL Logistik - Sofyan Hartopo", name: "Sofyan Hartopo"},
 		{stage: "committee_member_1", label: "Anggota 1", name: "Anggota Satu"},
 		{stage: "committee_member_3", label: "Anggota 3", name: "Anggota Tiga"},
@@ -446,7 +445,7 @@ func assertDocumentQRCodeAbsent(t *testing.T, data []byte, sheet string, unwante
 		}
 		for _, picture := range pictures {
 			if bytes.Equal(picture.File, unwanted) {
-				t.Fatalf("QR verifikasi dokumen TUG-3 tidak boleh ditambahkan pada %s!%s", sheet, cell)
+				t.Fatalf("QR verifikasi dokumen tidak boleh ditambahkan pada %s!%s", sheet, cell)
 			}
 		}
 	}

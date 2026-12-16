@@ -45,7 +45,6 @@ type TUG4Form struct {
 	ApprovalName       string
 	ApprovalTitle      string
 	ApprovalSign       string
-	VerificationQRCode []byte
 	DigitalSigners     []TUG34DigitalSigner
 }
 
@@ -147,10 +146,6 @@ func buildTUG4Workbook(form TUG4Form) ([]byte, error) {
 	); err != nil {
 		return nil, err
 	}
-	if err := addTUG34DocumentQRCode(workbook, tug4SheetName, "H1", form.VerificationQRCode, 36); err != nil {
-		return nil, err
-	}
-
 	fitToPage := true
 	fitWidth, fitHeight, paperSize := 1, 0, 9
 	orientation := "portrait"
@@ -259,7 +254,7 @@ func addTUG4OrderedSignerRows(workbook *excelize.File, signers []TUG34DigitalSig
 		seenNames[normalizedName] = true
 		switch stage {
 		case "approval":
-			signer.Title = "Manager Unit Kalimantan 2"
+			signer.Title = "Manager Unit Pelaksana Kalimantan 2"
 		case "warehouse_head":
 			signer.Title = "TL Logistik"
 		}
