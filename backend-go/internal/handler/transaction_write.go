@@ -70,6 +70,18 @@ type createTransactionRequest struct {
 	Items                 []createTransactionItem `json:"items" binding:"required"`
 }
 
+func validateTUG10SignerNames(inspectorName, recipientName *string) error {
+	inspector := trimmedPtr(inspectorName)
+	recipient := trimmedPtr(recipientName)
+	if inspector == nil || recipient == nil {
+		return errors.New("Nama Pemeriksa dan Penerima TUG 10 wajib diisi.")
+	}
+	if normalizeSignerName(*inspector) == normalizeSignerName(*recipient) {
+		return errors.New("Pemeriksa dan Penerima TUG 10 harus merupakan orang yang berbeda.")
+	}
+	return nil
+}
+
 // CreateTransaction menangani POST /api/transactions/create.
 //
 // Seluruh penulisan dilakukan oleh fungsi PostgreSQL
@@ -89,6 +101,12 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 	if !validDocTypes[docType] {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Jenis dokumen transaksi tidak valid."})
 		return
+	}
+	if docType == "TUG10_RETURN" {
+		if err := validateTUG10SignerNames(req.InspectorName, req.RecipientName); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": err.Error()})
+			return
+		}
 	}
 	if docType == "TUG3_4_PENERIMAAN" &&
 		(trimmedPtr(req.PhotoItemURL) != nil || trimmedPtr(req.PhotoDeliveryOrderURL) != nil) {

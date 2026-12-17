@@ -171,6 +171,124 @@ func TestCanSignTUG9StageWithSecondaryRoleAndGlobalWarehouseAccess(t *testing.T)
 	}
 }
 
+func TestCanSignTUG10OnlyAssignedDistinctSigner(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	inspectorName := "Ayu Pemeriksa"
+	recipientName := "Norman"
+	inspectorSignature := "inspector.png"
+	tests := []struct {
+		name             string
+		fullName         string
+		roles            []string
+		status           string
+		inspectorSignURL *string
+		wantStage        string
+	}{
+		{
+			name:      "recipient with inspector role cannot sign as inspector",
+			fullName:  recipientName,
+			roles:     []string{"pic_gudang", "pemeriksa"},
+			wantStage: "",
+		},
+		{
+			name:      "assigned inspector can sign inspector stage",
+			fullName:  inspectorName,
+			roles:     []string{"pemeriksa"},
+			wantStage: "inspector",
+		},
+		{
+			name:      "recipient with inspector role cannot sign verification",
+			fullName:  recipientName,
+			roles:     []string{"pic_gudang", "pemeriksa"},
+			status:    "SUBMITTED",
+			wantStage: "",
+		},
+		{
+			name:      "assigned inspector can sign verification",
+			fullName:  inspectorName,
+			roles:     []string{"pemeriksa"},
+			status:    "SUBMITTED",
+			wantStage: "verification",
+		},
+		{
+			name:             "assigned recipient signs only after inspector",
+			fullName:         recipientName,
+			roles:            []string{"pic_gudang", "pemeriksa"},
+			inspectorSignURL: &inspectorSignature,
+			wantStage:        "recipient",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			context, _ := gin.CreateTestContext(recorder)
+			status := tt.status
+			if status == "" {
+				status = "DRAFT"
+			}
+			context.Set("user", &utils.JWTClaims{
+				Role:                  tt.roles[0],
+				Roles:                 tt.roles,
+				FullName:              tt.fullName,
+				GlobalWarehouseAccess: true,
+			})
+			tx := &model.Transaction{
+				DocType:         "TUG10_RETURN",
+				Status:          status,
+				InspectorName:   &inspectorName,
+				RecipientName:   &recipientName,
+				SigInspectorURL: tt.inspectorSignURL,
+			}
+
+			got := NewTransactionHandler(nil).canSignStage(context, tx)
+			if tt.wantStage == "" {
+				if got != nil {
+					t.Fatalf("stage yang dapat ditandatangani = %q; ingin tidak ada", *got)
+				}
+				return
+			}
+			if got == nil || *got != tt.wantStage {
+				t.Fatalf("stage yang dapat ditandatangani = %v; ingin %q", got, tt.wantStage)
+			}
+		})
+	}
+}
+
+func TestValidateTUG10SignerNamesRequiresDifferentPeople(t *testing.T) {
+	tests := []struct {
+		name          string
+		inspectorName *string
+		recipientName *string
+		wantErr       bool
+	}{
+		{
+			name:          "same name ignoring case and whitespace is rejected",
+			inspectorName: stringPointer(" Norman  Hartopo "),
+			recipientName: stringPointer("norman hartopo"),
+			wantErr:       true,
+		},
+		{
+			name:          "different names are accepted",
+			inspectorName: stringPointer("Ayu Pemeriksa"),
+			recipientName: stringPointer("Norman"),
+		},
+		{
+			name:    "missing assignment is rejected",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateTUG10SignerNames(tt.inspectorName, tt.recipientName)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("validateTUG10SignerNames() error = %v; wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestWorkflowErrorExplainsTUG8WarehouseHeadRestriction(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	context, _ := gin.CreateTestContext(recorder)

@@ -411,6 +411,34 @@ func isUserWarehouseAuthorized(claims *utils.JWTClaims, tx *model.Transaction) b
 	return (srcWh != "" && userWh == srcWh) || (tgtWh != "" && userWh == tgtWh)
 }
 
+func normalizeSignerName(name string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(name)), " "))
+}
+
+func isTUG10AssignedSigner(claims *utils.JWTClaims, tx *model.Transaction, stage string) bool {
+	if claims == nil || tx == nil || tx.DocType != "TUG10_RETURN" {
+		return false
+	}
+
+	var assignedName, otherName *string
+	switch stage {
+	case "inspector":
+		assignedName, otherName = tx.InspectorName, tx.RecipientName
+	case "recipient":
+		assignedName, otherName = tx.RecipientName, tx.InspectorName
+	default:
+		return false
+	}
+	if assignedName == nil || otherName == nil {
+		return false
+	}
+
+	signerName := normalizeSignerName(signerAccountName(claims))
+	return signerName != "" &&
+		signerName == normalizeSignerName(*assignedName) &&
+		signerName != normalizeSignerName(*otherName)
+}
+
 // canSignStage menentukan tahap tanda tangan yang tersedia bagi pengguna.
 func (h *TransactionHandler) canSignStage(c *gin.Context, tx *model.Transaction) *string {
 	claims := currentClaims(c)
@@ -477,6 +505,20 @@ func (h *TransactionHandler) canSignStage(c *gin.Context, tx *model.Transaction)
 	// Alur dokumen bertahap standar (TUG 4, TUG 8, TUG 9 V1, TUG 10)
 	switch tx.Status {
 	case "DRAFT":
+		if tx.DocType == "TUG10_RETURN" {
+			if tx.SigInspectorURL == nil && claims.HasRole("pemeriksa") &&
+				isTUG10AssignedSigner(claims, tx, "inspector") {
+				s := "inspector"
+				return &s
+			}
+			if tx.SigInspectorURL != nil && tx.SigRecipientURL == nil &&
+				(claims.HasRole("lapangan") || claims.HasRole("pic_gudang")) &&
+				isTUG10AssignedSigner(claims, tx, "recipient") {
+				s := "recipient"
+				return &s
+			}
+			break
+		}
 		if tx.SigInspectorURL == nil && claims.HasRole("pemeriksa") {
 			s := "inspector"
 			return &s
@@ -486,7 +528,8 @@ func (h *TransactionHandler) canSignStage(c *gin.Context, tx *model.Transaction)
 			return &s
 		}
 	case "SUBMITTED":
-		if tx.SigVerificationURL == nil && claims.HasRole("pemeriksa") {
+		if tx.SigVerificationURL == nil && claims.HasRole("pemeriksa") &&
+			(tx.DocType != "TUG10_RETURN" || isTUG10AssignedSigner(claims, tx, "inspector")) {
 			s := "verification"
 			return &s
 		}
@@ -500,11 +543,13 @@ func (h *TransactionHandler) canSignStage(c *gin.Context, tx *model.Transaction)
 			corrStage := *tx.CorrectionStage
 			switch corrStage {
 			case "inspector", "verification":
-				if claims.HasRole("pemeriksa") {
+				if claims.HasRole("pemeriksa") &&
+					(tx.DocType != "TUG10_RETURN" || isTUG10AssignedSigner(claims, tx, "inspector")) {
 					return &corrStage
 				}
 			case "recipient":
-				if claims.HasRole("lapangan") || claims.HasRole("pic_gudang") {
+				if (claims.HasRole("lapangan") || claims.HasRole("pic_gudang")) &&
+					(tx.DocType != "TUG10_RETURN" || isTUG10AssignedSigner(claims, tx, "recipient")) {
 					return &corrStage
 				}
 			case "approval":

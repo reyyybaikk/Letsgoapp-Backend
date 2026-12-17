@@ -192,7 +192,8 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 			return
 		}
 	case "recipient":
-		if !claims.HasRole("pic_gudang") {
+		if !claims.HasRole("pic_gudang") &&
+			!(tx.DocType == "TUG10_RETURN" && claims.HasRole("lapangan")) {
 			c.JSON(http.StatusForbidden, gin.H{
 				"success": false,
 				"message": "Akses ditolak: Hanya PIC Gudang yang berhak menandatangani Penerima TUG-3/4.",
@@ -228,6 +229,16 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 			"message": "TUG 3/4 versi baru menggunakan konfirmasi digital tanpa gambar; QR verifikasi unik tiap tanda tangan dibuat saat PDF diterbitkan.",
 		})
 		return
+	}
+	if tx.DocType == "TUG10_RETURN" {
+		activeStage := h.canSignStage(c, &tx)
+		if activeStage == nil || *activeStage != stage {
+			c.JSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"message": "Tanda tangan TUG 10 hanya dapat dilakukan akun yang namanya ditetapkan pada draft; Pemeriksa dan Penerima harus berbeda.",
+			})
+			return
+		}
 	}
 
 	ext, ok := validateImageUpload(c, maxSignatureBytes, false)
