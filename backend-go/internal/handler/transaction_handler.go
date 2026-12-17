@@ -222,7 +222,7 @@ func humanizeRPCError(raw, fallback string) string {
 	case strings.Contains(raw, "not ready to be published"):
 		return "Dokumen belum siap dipublikasikan."
 	case strings.Contains(raw, "incomplete signatures"):
-		return "Tanda tangan QR wajib belum lengkap: " + strings.TrimSpace(strings.TrimPrefix(raw, "incomplete signatures:"))
+		return "Tanda tangan wajib belum lengkap: " + strings.TrimSpace(strings.TrimPrefix(raw, "incomplete signatures:"))
 	case strings.Contains(raw, "tanggal transaksi TUG-8"):
 		return "Tanggal transaksi TUG-8 tidak valid. Periksa kembali tanggal transaksi."
 	case strings.Contains(raw, "Correction requirements"):

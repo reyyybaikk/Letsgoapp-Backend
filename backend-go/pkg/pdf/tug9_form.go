@@ -25,22 +25,21 @@ type TUG9Signer struct {
 }
 
 type TUG9Form struct {
-	DocumentNumber     string
-	UnitRegion         string
-	Unit               string
-	Work               string
-	RequestBasis       string
-	Recipient          string
-	Function           string
-	Date               string
-	Items              []TUG9Item
-	Total              float64
-	VerificationQRCode []byte
-	Approval           TUG9Signer
-	WarehouseHead      TUG9Signer
-	Inspector          TUG9Signer
-	Verification       TUG9Signer
-	RecipientSign      TUG9Signer
+	DocumentNumber string
+	UnitRegion     string
+	Unit           string
+	Work           string
+	RequestBasis   string
+	Recipient      string
+	Function       string
+	Date           string
+	Items          []TUG9Item
+	Total          float64
+	Approval       TUG9Signer
+	WarehouseHead  TUG9Signer
+	Inspector      TUG9Signer
+	Verification   TUG9Signer
+	RecipientSign  TUG9Signer
 }
 
 // RenderTUG9Form fills the official spreadsheet template and converts it to PDF.

@@ -419,6 +419,54 @@ func TestConvertTUG9WorkbookToPDFReportsMissingLibreOffice(t *testing.T) {
 	}
 }
 
+func TestBuildTUG9WorkbookPlacesLegacyVerificationQRCodeSeparately(t *testing.T) {
+	makeQR := func(stage string) []byte {
+		t.Helper()
+		qr, err := documentverification.GenerateQRCode("https://verify.example.test/verify/" + stage + "-opaque-token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return qr
+	}
+	inspectorQR := makeQR("inspector")
+	verificationQR := makeQR("verification")
+	data, err := buildTUG9Workbook(TUG9Form{
+		Items: []TUG9Item{{Name: "Material"}},
+		Inspector: TUG9Signer{
+			Name:               "Pemeriksa",
+			VerificationQRCode: inspectorQR,
+		},
+		Verification: TUG9Signer{
+			Name:               "Verifikator",
+			VerificationQRCode: verificationQR,
+		},
+	})
+	if err != nil {
+		t.Fatalf("gagal membangun workbook TUG-9: %v", err)
+	}
+	workbook, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer workbook.Close()
+	cells, err := workbook.GetPictureCells(tug9SheetName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cells) != 2 || cells[0] == cells[1] {
+		t.Fatalf("QR Pemeriksa dan Verifikasi harus berada pada posisi terpisah, didapat %v", cells)
+	}
+	for cell, want := range map[string]string{"H26": "Pemeriksa", "H27": "Verifikator"} {
+		got, err := workbook.GetCellValue(tug9SheetName, cell)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s = %q; want %q", cell, got, want)
+		}
+	}
+}
+
 func TestRenderTUG9FormRequiresItems(t *testing.T) {
 	_, err := RenderTUG9Form(t.Context(), TUG9Form{})
 	if err == nil {

@@ -333,23 +333,32 @@ func TestGambarRusakTidakError(t *testing.T) {
 	}
 }
 
-func TestRenderIncludesVerificationQRCode(t *testing.T) {
-	qrPath := filepath.Join(t.TempDir(), "verification.png")
-	makePNG(t, qrPath, 64, 64)
-	qr, err := os.ReadFile(qrPath)
+func TestRenderIncludesQRCodeForEachSignature(t *testing.T) {
+	firstQRPath := filepath.Join(t.TempDir(), "signature-one.png")
+	secondQRPath := filepath.Join(t.TempDir(), "signature-two.png")
+	makePNG(t, firstQRPath, 64, 64)
+	makePNG(t, secondQRPath, 80, 80)
+	firstQR, err := os.ReadFile(firstQRPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondQR, err := os.ReadFile(secondQRPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	output, err := Render(Document{
-		Title:              "Dokumen Resmi",
-		VerificationQRCode: qr,
+		Title: "Dokumen Resmi",
+		Signatures: []Signature{
+			{Label: "TTD Pemeriksa", Name: "Pemeriksa", Signed: true, VerificationQRCode: firstQR},
+			{Label: "TTD Manager", Name: "Manager", Signed: true, VerificationQRCode: secondQR},
+		},
 	})
 	if err != nil {
-		t.Fatalf("gagal merender QR verifikasi PDF: %v", err)
+		t.Fatalf("gagal merender QR per tanda tangan PDF: %v", err)
 	}
-	if !bytes.Contains(output, []byte("/Subtype /Image")) {
-		t.Fatal("gambar QR tidak disematkan ke PDF")
+	if count := bytes.Count(output, []byte("/Subtype /Image")); count != 2 {
+		t.Fatalf("PDF menyematkan %d gambar QR; ingin satu untuk tiap penanda tangan (2)", count)
 	}
 }
 

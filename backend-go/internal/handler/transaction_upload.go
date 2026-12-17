@@ -211,21 +211,21 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 	if tx.DocType == "TUG9_PEMAKAIAN" {
 		c.JSON(http.StatusConflict, gin.H{
 			"success": false,
-			"message": "TUG-9 menggunakan konfirmasi tanda tangan QR tanpa unggahan gambar.",
+			"message": "TUG-9 menggunakan konfirmasi digital tanpa gambar; QR verifikasi unik tiap tanda tangan dibuat saat PDF diterbitkan.",
 		})
 		return
 	}
 	if isTUG8VersionTwo(&tx) {
 		c.JSON(http.StatusConflict, gin.H{
 			"success": false,
-			"message": "TUG-8 versi baru menggunakan konfirmasi tanda tangan digital tanpa unggahan gambar.",
+			"message": "TUG-8 versi baru menggunakan konfirmasi digital tanpa gambar; QR verifikasi unik tiap tanda tangan dibuat saat PDF diterbitkan.",
 		})
 		return
 	}
 	if isTUG34VersionTwo(&tx) {
 		c.JSON(http.StatusConflict, gin.H{
 			"success": false,
-			"message": "TUG 3/4 versi baru menggunakan konfirmasi tanda tangan digital tanpa unggahan gambar.",
+			"message": "TUG 3/4 versi baru menggunakan konfirmasi digital tanpa gambar; QR verifikasi unik tiap tanda tangan dibuat saat PDF diterbitkan.",
 		})
 		return
 	}
@@ -524,7 +524,7 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 		}
 		invalidateAfterWrite()
 		h.reconcileSignerNotifications(txUUID)
-		message := "Tanda tangan terakhir tercatat dan PDF final dengan QR verifikasi telah diterbitkan."
+		message := "Tanda tangan terakhir tercatat dan PDF final dengan QR verifikasi unik per tanda tangan telah diterbitkan."
 		if isTug34V2 {
 			message = "Persetujuan final tercatat dan PDF TUG-3 telah diterbitkan. Tanda tangan TUG-4 kini dapat dilengkapi."
 		}

@@ -475,6 +475,32 @@ type tug9SignatureVerification struct {
 	QRCode   []byte
 }
 
+func generateSignatureVerificationQR() (string, []byte, error) {
+	token, err := documentverification.GenerateToken()
+	if err != nil {
+		return "", nil, err
+	}
+	verificationURL, err := documentverification.VerificationURL(os.Getenv("PUBLIC_VERIFICATION_BASE_URL"), token)
+	if err != nil {
+		return "", nil, err
+	}
+	qrCode, err := documentverification.GenerateQRCode(verificationURL)
+	if err != nil {
+		return "", nil, err
+	}
+	return token, qrCode, nil
+}
+
+func renewSignatureVerificationQR(signer *tug9SignatureVerification) error {
+	token, qrCode, err := generateSignatureVerificationQR()
+	if err != nil {
+		return err
+	}
+	signer.Token = token
+	signer.QRCode = qrCode
+	return nil
+}
+
 func (s tug9SignatureVerification) snapshot() verificationSigner {
 	signedAt := s.SignedAt
 	return verificationSigner{
@@ -610,6 +636,12 @@ func (h *TransactionHandler) prepareTUG9SignatureVerifications(tx *model.Transac
 		                 WHEN tx.doc_type = 'TUG3_4_PENERIMAAN' THEN destination.id
 		                 ELSE tx.source_warehouse_id
 		             END)
+		         OR (audit.reason = 'verification'
+		             AND assigned_officer.position_type = 'PEMERIKSA'
+		             AND assigned_officer.warehouse_id = CASE
+		                 WHEN tx.doc_type = 'TUG3_4_PENERIMAAN' THEN destination.id
+		                 ELSE tx.source_warehouse_id
+		             END)
 		         OR (audit.reason = 'recipient'
 		             AND (
 		                 (tx.doc_type = 'TUG8_MUTASI_KELUAR'
@@ -623,7 +655,7 @@ func (h *TransactionHandler) prepareTUG9SignatureVerifications(tx *model.Transac
 		) AS officer ON TRUE
 		WHERE audit.transaction_id = ?
 		  AND audit.event_type = 'SIGNED'
-		  AND audit.reason IN ('warehouse_head', 'inspector', 'recipient', 'approval')
+		  AND audit.reason IN ('warehouse_head', 'inspector', 'verification', 'recipient', 'approval')
 		  AND NOT (
 		      tx.doc_type = 'TUG3_4_PENERIMAAN'
 		      AND tx.tug9_workflow_version = 2
@@ -634,7 +666,7 @@ func (h *TransactionHandler) prepareTUG9SignatureVerifications(tx *model.Transac
 		return nil, fmt.Errorf("gagal membaca catatan tanda tangan transaksi: %w", err)
 	}
 
-	latest := make(map[string]signedEvent, 4)
+	latest := make(map[string]signedEvent, 5)
 	for _, event := range events {
 		if _, exists := latest[event.Stage]; !exists {
 			latest[event.Stage] = event
@@ -678,15 +710,15 @@ func (h *TransactionHandler) prepareTUG9SignatureVerifications(tx *model.Transac
 	titles := map[string]string{
 		"warehouse_head": "Kepala Gudang",
 		"inspector":      "Petugas Pemeriksa",
+		"verification":   "Verifikator",
 		"recipient":      "Petugas Lapangan",
 		"approval":       tug9ApprovalTitle(knownByTitle, unit),
 	}
 	if tx.DocType == "TUG8_MUTASI_KELUAR" {
 		titles["recipient"] = "PIC Gudang Tujuan"
 	}
-	stages := tug9SignatureVerificationStages(tx)
+	stages := signatureVerificationStages(tx)
 	signers := make([]tug9SignatureVerification, 0, len(stages))
-	baseURL := os.Getenv("PUBLIC_VERIFICATION_BASE_URL")
 	for _, stage := range stages {
 		event, exists := latest[stage]
 		externalRecipient := stage == "recipient" && event.ActorID == nil
@@ -704,15 +736,7 @@ func (h *TransactionHandler) prepareTUG9SignatureVerifications(tx *model.Transac
 		if title == "" {
 			title = titles[stage]
 		}
-		token, err := documentverification.GenerateToken()
-		if err != nil {
-			return nil, err
-		}
-		verificationURL, err := documentverification.VerificationURL(baseURL, token)
-		if err != nil {
-			return nil, err
-		}
-		qrCode, err := documentverification.GenerateQRCode(verificationURL)
+		token, qrCode, err := generateSignatureVerificationQR()
 		if err != nil {
 			return nil, err
 		}
@@ -729,11 +753,31 @@ func (h *TransactionHandler) prepareTUG9SignatureVerifications(tx *model.Transac
 	return signers, nil
 }
 
-func tug9SignatureVerificationStages(tx *model.Transaction) []string {
-	if isTUG34VersionTwo(tx) {
-		return []string{"warehouse_head", "inspector", "approval"}
+func signatureVerificationStages(tx *model.Transaction) []string {
+	if tx == nil {
+		return nil
 	}
-	return []string{"warehouse_head", "inspector", "recipient", "approval"}
+	switch tx.DocType {
+	case "TUG3_4_PENERIMAAN":
+		if isTUG34VersionTwo(tx) {
+			return []string{"warehouse_head", "inspector", "approval"}
+		}
+		return []string{"inspector", "recipient", "verification", "approval"}
+	case "TUG8_MUTASI_KELUAR":
+		if isTUG8VersionTwo(tx) {
+			return []string{"warehouse_head", "inspector", "recipient", "approval"}
+		}
+		return []string{"inspector", "recipient", "verification", "approval"}
+	case "TUG9_PEMAKAIAN":
+		if isTUG9VersionTwo(tx) {
+			return []string{"warehouse_head", "inspector", "recipient", "approval"}
+		}
+		return []string{"inspector", "recipient", "verification", "approval"}
+	case "TUG10_RETURN":
+		return []string{"inspector", "recipient", "verification", "approval"}
+	default:
+		return nil
+	}
 }
 
 func (h *TransactionHandler) publishTransaction(c *gin.Context, tx *model.Transaction) (map[string]interface{}, error) {
@@ -771,7 +815,7 @@ func (h *TransactionHandler) publishTransaction(c *gin.Context, tx *model.Transa
 	}
 
 	var signerVerifications []tug9SignatureVerification
-	if isTUG9VersionTwo(&updated) || isTUG8VersionTwo(&updated) || isTUG34VersionTwo(&updated) {
+	if len(signatureVerificationStages(&updated)) > 0 {
 		if isTUG34VersionTwo(&updated) &&
 			updated.PdfTug3URL != nil &&
 			strings.TrimSpace(*updated.PdfTug3URL) != "" {
@@ -784,7 +828,7 @@ func (h *TransactionHandler) publishTransaction(c *gin.Context, tx *model.Transa
 		}
 	}
 	var tug3SignerVerifications []tug9SignatureVerification
-	if isTUG34VersionTwo(&updated) &&
+	if updated.DocType == "TUG3_4_PENERIMAAN" &&
 		(updated.PdfTug3URL == nil || strings.TrimSpace(*updated.PdfTug3URL) == "") {
 		tug3SignerVerifications, err = h.prepareTUG9SignatureVerifications(&updated)
 		if err != nil {
@@ -800,14 +844,10 @@ func (h *TransactionHandler) publishTransaction(c *gin.Context, tx *model.Transa
 	if err != nil {
 		return nil, err
 	}
-	qrCode, err := documentverification.GenerateQRCode(verificationURL)
-	if err != nil {
-		return nil, err
-	}
 	var tug3Token string
 	var tug3VerificationURL string
 	if updated.DocType == "TUG3_4_PENERIMAAN" &&
-		(!isTUG34VersionTwo(&updated) || updated.PdfTug3URL == nil || strings.TrimSpace(*updated.PdfTug3URL) == "") {
+		(updated.PdfTug3URL == nil || strings.TrimSpace(*updated.PdfTug3URL) == "") {
 		tug3Token, err = documentverification.GenerateToken()
 		if err != nil {
 			return nil, fmt.Errorf("gagal membuat token verifikasi PDF TUG-3: %w", err)
@@ -819,7 +859,7 @@ func (h *TransactionHandler) publishTransaction(c *gin.Context, tx *model.Transa
 	}
 
 	// TUG 3/4 menghasilkan dua dokumen dengan nomor transaksi yang sama.
-	pdfBytes, err := h.renderTransactionPdf(c, &updated, qrCode, signerVerifications)
+	pdfBytes, err := h.renderTransactionPdf(c, &updated, signerVerifications)
 	if err != nil {
 		return nil, err
 	}
@@ -1038,46 +1078,28 @@ func missingPublicationSignatures(tx *model.Transaction) []string {
 		label     string
 		reference *string
 	}{}
-	if isTUG9VersionTwo(tx) || isTUG8VersionTwo(tx) || isTUG34VersionTwo(tx) {
-		required = append(required,
-			struct {
-				label     string
-				reference *string
-			}{"Kepala Gudang", tx.SigWarehouseHeadURL},
-			struct {
-				label     string
-				reference *string
-			}{"Pemeriksa", tx.SigInspectorURL},
-		)
-		if !isTUG34VersionTwo(tx) {
-			required = append(required, struct {
-				label     string
-				reference *string
-			}{"Penerima", tx.SigRecipientURL})
+	for _, stage := range signatureVerificationStages(tx) {
+		var label string
+		var reference *string
+		switch stage {
+		case "warehouse_head":
+			label, reference = "Kepala Gudang", tx.SigWarehouseHeadURL
+		case "inspector":
+			label, reference = "Pemeriksa", tx.SigInspectorURL
+		case "verification":
+			label, reference = "Verifikasi", tx.SigVerificationURL
+		case "recipient":
+			label, reference = "Penerima", tx.SigRecipientURL
+		case "approval":
+			label, reference = "Approval", tx.SigApprovalURL
+			if isTUG9VersionTwo(tx) || isTUG8VersionTwo(tx) || isTUG34VersionTwo(tx) {
+				label = "Manager Unit"
+			}
 		}
 		required = append(required, struct {
 			label     string
 			reference *string
-		}{"Manager Unit", tx.SigApprovalURL})
-	} else {
-		required = append(required,
-			struct {
-				label     string
-				reference *string
-			}{"Pemeriksa", tx.SigInspectorURL},
-			struct {
-				label     string
-				reference *string
-			}{"Penerima", tx.SigRecipientURL},
-			struct {
-				label     string
-				reference *string
-			}{"Verifikasi", tx.SigVerificationURL},
-			struct {
-				label     string
-				reference *string
-			}{"Approval", tx.SigApprovalURL},
-		)
+		}{label, reference})
 	}
 
 	missing := make([]string, 0)
@@ -1316,7 +1338,6 @@ func safeActorString(c *gin.Context) string {
 func (h *TransactionHandler) renderTransactionPdf(
 	c *gin.Context,
 	tx *model.Transaction,
-	verificationQRCode []byte,
 	signers []tug9SignatureVerification,
 ) ([]byte, error) {
 	renderCtx := context.Background()
@@ -1332,7 +1353,7 @@ func (h *TransactionHandler) renderTransactionPdf(
 		if c != nil && c.Request != nil {
 			ctx = c.Request.Context()
 		}
-		return renderTUG9TransactionPdf(ctx, tx, docNumber, verificationQRCode, signers)
+		return renderTUG9TransactionPdf(ctx, tx, docNumber, signers)
 	}
 	if tx.DocType == "TUG8_MUTASI_KELUAR" {
 		docNumber := ""
@@ -1416,18 +1437,27 @@ func (h *TransactionHandler) renderTransactionPdf(
 	// Blok tanda tangan disusun mengikuti alur dokumen.
 	signatures := make([]pdf.Signature, 0, 4)
 	signatureInputs := []struct {
+		stage     string
 		label     string
 		name      string
 		reference *string
 	}{
-		{"TTD Pemeriksa", value(tx.InspectorName), tx.SigInspectorURL},
-		{"TTD Penerima", value(tx.RecipientName), tx.SigRecipientURL},
-		{"TTD Kepala Gudang", "-", tx.SigWarehouseHeadURL},
-		{"TTD Verifikasi", value(tx.KnownByName), tx.SigVerificationURL},
-		{"TTD Approval", value(tx.KnownByName), tx.SigApprovalURL},
+		{"inspector", "TTD Pemeriksa", value(tx.InspectorName), tx.SigInspectorURL},
+		{"recipient", "TTD Penerima", value(tx.RecipientName), tx.SigRecipientURL},
+		{"warehouse_head", "TTD Kepala Gudang", "-", tx.SigWarehouseHeadURL},
+		{"verification", "TTD Verifikasi", value(tx.KnownByName), tx.SigVerificationURL},
+		{"approval", "TTD Approval", value(tx.KnownByName), tx.SigApprovalURL},
+	}
+	signerByStage := make(map[string]tug9SignatureVerification, len(signers))
+	for _, signer := range signers {
+		signerByStage[signer.Stage] = signer
 	}
 	for _, input := range signatureInputs {
 		entry := pdf.Signature{Label: input.label, Name: input.name, Signed: input.reference != nil}
+		if signer, ok := signerByStage[input.stage]; ok {
+			entry.Name = signer.Name
+			entry.VerificationQRCode = signer.QRCode
+		}
 		if input.reference != nil {
 			path, cleanup, err := storage.DownloadToTemp(renderCtx, *input.reference)
 			if err != nil {
@@ -1440,11 +1470,10 @@ func (h *TransactionHandler) renderTransactionPdf(
 	}
 
 	doc := pdf.Document{
-		Title:              "LEMBAR SERAH TERIMA MATERIAL",
-		Subtitle:           "PT PLN Services Kalimantan 2 - Monitoring Logistik & Pergudangan",
-		DocNumber:          docNumber,
-		VerificationQRCode: verificationQRCode,
-		Meta:               meta,
+		Title:     "LEMBAR SERAH TERIMA MATERIAL",
+		Subtitle:  "PT PLN Services Kalimantan 2 - Monitoring Logistik & Pergudangan",
+		DocNumber: docNumber,
+		Meta:      meta,
 		Columns: []pdf.Column{
 			{Header: "No", Width: 0.5, Align: "center"},
 			{Header: "Kode", Width: 2.2},
@@ -1468,14 +1497,12 @@ func renderTUG9TransactionPdf(
 	ctx context.Context,
 	tx *model.Transaction,
 	docNumber string,
-	verificationQRCode []byte,
 	signers []tug9SignatureVerification,
 ) ([]byte, error) {
 	form, err := buildTUG9TransactionForm(tx, docNumber)
 	if err != nil {
 		return nil, err
 	}
-	form.VerificationQRCode = verificationQRCode
 	for _, signer := range signers {
 		pdfSigner := pdf.TUG9Signer{
 			Name:               signer.Name,
@@ -1489,6 +1516,8 @@ func renderTUG9TransactionPdf(
 			form.WarehouseHead = pdfSigner
 		case "inspector":
 			form.Inspector = pdfSigner
+		case "verification":
+			form.Verification = pdfSigner
 		case "recipient":
 			form.RecipientSign = pdfSigner
 		}
@@ -1543,13 +1572,13 @@ func renderTUG4TransactionPdf(
 		vendorName, contractRef, whName)
 
 	form := pdf.TUG4Form{
-		DocumentNumber:     docNumber,
-		Warehouse:          whName,
-		DayDateText:        dateStr,
-		NarrationText:      narration,
-		ApprovalName:       tug34ManagerName(tx),
-		ApprovalTitle:      tug34ManagerTitle(tx),
-		DigitalSigners:     tug34DigitalPDFSigners(signers),
+		DocumentNumber: docNumber,
+		Warehouse:      whName,
+		DayDateText:    dateStr,
+		NarrationText:  narration,
+		ApprovalName:   tug34ManagerName(tx),
+		ApprovalTitle:  tug34ManagerTitle(tx),
+		DigitalSigners: tug34DigitalPDFSigners(signers),
 	}
 
 	for _, signer := range signers {
@@ -1704,6 +1733,7 @@ func tug34DigitalPDFSigners(signers []tug9SignatureVerification) []pdf.TUG34Digi
 	labels := map[string]string{
 		"warehouse_head":     "Kepala Gudang / Anggota 2",
 		"inspector":          "Pemeriksa TUG-3",
+		"verification":       "Verifikator",
 		"recipient":          "Penerima TUG-3",
 		"approval":           "Manager TUG-3",
 		"committee_member_1": "Anggota 1",
@@ -1801,6 +1831,8 @@ func renderTUG8TransactionPdf(
 			destination = &form.WarehouseHead
 		case "inspector":
 			destination = &form.Inspector
+		case "verification":
+			destination = &form.Verification
 		case "recipient":
 			destination = &form.RecipientSign
 		}

@@ -248,8 +248,59 @@ func TestBuildTUG8WorkbookEmbedsOneVerificationQRCodePerSigner(t *testing.T) {
 				found = true
 			}
 		}
+
 		if !found {
 			t.Errorf("QR penanda tangan tidak ditemukan di sel %s; anchor gambar: %v", cell, cells)
+		}
+	}
+}
+
+func TestBuildTUG8WorkbookPlacesLegacyVerificationQRCodeSeparately(t *testing.T) {
+	makeQR := func(stage string) []byte {
+		t.Helper()
+		qr, err := documentverification.GenerateQRCode("https://verify.example.test/verify/" + stage + "-opaque-token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return qr
+	}
+	data, err := buildTUG8Workbook(TUG8Form{
+		DocumentNumber:       "004/TUG-8/UPKAL2/PLNND/2026",
+		SourceWarehouse:      "Gudang Utama",
+		DestinationWarehouse: "Gudang Tujuan",
+		Date:                 "2026-11-10",
+		Items:                []TUG8Item{{Quantity: 1, Unit: "pcs", Name: "Material", Amount: 1}},
+		Inspector:            TUG8Signer{Name: "Pemeriksa", VerificationQRCode: makeQR("inspector")},
+		Verification:         TUG8Signer{Name: "Verifikator", VerificationQRCode: makeQR("verification")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	workbook, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer workbook.Close()
+	cells, err := workbook.GetPictureCells(tug8SheetName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signatureQRCells := make([]string, 0, 2)
+	for _, cell := range cells {
+		if strings.HasPrefix(cell, "H") {
+			signatureQRCells = append(signatureQRCells, cell)
+		}
+	}
+	if len(signatureQRCells) != 2 || signatureQRCells[0] == signatureQRCells[1] {
+		t.Fatalf("QR Pemeriksa dan Verifikasi harus berada pada posisi terpisah, didapat %v", cells)
+	}
+	for cell, want := range map[string]string{"H26": "Pemeriksa", "H27": "Verifikator"} {
+		got, err := workbook.GetCellValue(tug8SheetName, cell)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s = %q; want %q", cell, got, want)
 		}
 	}
 }

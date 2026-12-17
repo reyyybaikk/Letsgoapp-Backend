@@ -137,6 +137,15 @@ func buildTUGWorkbookUsingTemplate(form TUG9Form, preserveSignerCaptions bool, t
 			}
 		}
 	}
+	if name := cleanTUG9Text(form.Verification.Name); name != "" {
+		cell := "H" + strconv.Itoa(signatureNameRow+1)
+		if err := workbook.SetCellValue(tug9SheetName, cell, name); err != nil {
+			return nil, fmt.Errorf("gagal mengisi nama verifikator pada sel %s: %w", cell, err)
+		}
+		if err := alignTUG9SignerName(workbook, cell); err != nil {
+			return nil, err
+		}
+	}
 	if preserveSignerCaptions {
 		titleRow := tug9ApprovalHeadingRow + 1 - footerOffset
 		signers := []struct {
@@ -222,17 +231,14 @@ func buildTUGWorkbookUsingTemplate(form TUG9Form, preserveSignerCaptions bool, t
 		{"approval", form.Approval, "A", "D"},
 		{"warehouse_head", form.WarehouseHead, "E", "G"},
 		{"inspector", form.Inspector, "H", "I"},
+		{"verification", form.Verification, "H", "I"},
 		{"recipient", form.RecipientSign, "J", "K"},
 	}
 	for _, entry := range qrSigners {
-		qrCode := entry.signer.VerificationQRCode
-		if len(qrCode) == 0 {
-			qrCode = form.VerificationQRCode
-		}
-		if len(qrCode) == 0 {
+		if len(entry.signer.VerificationQRCode) == 0 {
 			continue
 		}
-		if err := addTUG9SignerQRCode(workbook, qrCode, entry.stage, entry.start, entry.end, signatureNameRow); err != nil {
+		if err := addTUG9SignerQRCode(workbook, entry.signer.VerificationQRCode, entry.stage, entry.start, entry.end, signatureNameRow); err != nil {
 			return nil, err
 		}
 	}
@@ -343,7 +349,14 @@ func addTUG9SignerQRCode(workbook *excelize.File, data []byte, stage, startColum
 		}
 		return fmt.Errorf("gambar QR verifikasi %s TUG-9 harus PNG", stage)
 	}
-	const qrSizePixels = 56
+	qrSizePixels := 56
+	offsetY := 0
+	if stage == "inspector" || stage == "verification" {
+		qrSizePixels = 34
+		if stage == "verification" {
+			offsetY = 34
+		}
+	}
 	scale := float64(qrSizePixels) / 256
 	row := nameRow - 3
 	startIndex, err := excelize.ColumnNameToNumber(startColumn)
@@ -376,7 +389,7 @@ func addTUG9SignerQRCode(workbook *excelize.File, data []byte, stage, startColum
 		endIndex,
 		row,
 		(areaWidthPixels-qrSizePixels)/2,
-		0,
+		offsetY,
 	)
 	if err != nil {
 		return fmt.Errorf("gagal menghitung posisi QR penanda tangan %s: %w", stage, err)
