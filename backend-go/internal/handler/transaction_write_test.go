@@ -431,6 +431,16 @@ func TestIsFinalSignatureStage(t *testing.T) {
 			stage: "recipient",
 		},
 		{
+			name: "recipient completion is final when approval was already signed",
+			tx: &model.Transaction{
+				DocType:             "TUG9_PEMAKAIAN",
+				Tug9WorkflowVersion: &version,
+				Status:              "APPROVED",
+			},
+			stage: "recipient",
+			want:  true,
+		},
+		{
 			name:  "approval is not final for other workflow versions",
 			tx:    &model.Transaction{DocType: "TUG9_PEMAKAIAN", Tug9WorkflowVersion: &otherVersion},
 			stage: "approval",
@@ -459,6 +469,33 @@ func TestIsFinalSignatureStage(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if got := isFinalSignatureStage(test.tx, test.stage); got != test.want {
 				t.Errorf("isFinalSignatureStage() = %t; want %t", got, test.want)
+			}
+		})
+	}
+}
+
+func TestHasStagedPublicationWorkflow(t *testing.T) {
+	version := int16(2)
+	tests := []struct {
+		name string
+		tx   *model.Transaction
+		want bool
+	}{
+		{
+			name: "TUG 9 v2 checks completion after any signer stage",
+			tx:   &model.Transaction{DocType: "TUG9_PEMAKAIAN", Tug9WorkflowVersion: &version},
+			want: true,
+		},
+		{
+			name: "TUG 10 uses its separate publication workflow",
+			tx:   &model.Transaction{DocType: "TUG10_RETURN", Tug10WorkflowVersion: &version},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := hasStagedPublicationWorkflow(test.tx); got != test.want {
+				t.Errorf("hasStagedPublicationWorkflow() = %t; want %t", got, test.want)
 			}
 		})
 	}

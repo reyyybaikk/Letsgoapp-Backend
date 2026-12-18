@@ -70,11 +70,12 @@ type Transaction struct {
 	WaLastSentAt          *time.Time `gorm:"type:timestamptz" json:"wa_last_sent_at,omitempty"`
 
 	// Status & koreksi
-	Status                 string     `gorm:"type:transaction_status;default:'DRAFT'" json:"status"`
-	RequiresPublication    bool       `gorm:"type:bool;default:false" json:"requires_publication"`
-	TUG34StockPostedAt     *time.Time `gorm:"type:timestamptz" json:"tug34_stock_posted_at,omitempty"`
-	CorrectionResumeStatus *string    `gorm:"type:transaction_status" json:"correction_resume_status,omitempty"`
-	CorrectionStage        *string    `gorm:"type:text" json:"correction_stage,omitempty"`
+	Status                         string     `gorm:"type:transaction_status;default:'DRAFT'" json:"status"`
+	RequiresPublication            bool       `gorm:"type:bool;default:false" json:"requires_publication"`
+	TUG34StockPostedAt             *time.Time `gorm:"type:timestamptz" json:"tug34_stock_posted_at,omitempty"`
+	CorrectionResumeStatus         *string    `gorm:"type:transaction_status" json:"correction_resume_status,omitempty"`
+	CorrectionStage                *string    `gorm:"type:text" json:"correction_stage,omitempty"`
+	CreatorAutoSignaturesAppliedAt *time.Time `gorm:"type:timestamptz" json:"creator_auto_signatures_applied_at,omitempty"`
 
 	Notes     *string   `gorm:"type:text" json:"notes,omitempty"`
 	CreatedAt time.Time `gorm:"type:timestamptz;default:now()" json:"created_at"`

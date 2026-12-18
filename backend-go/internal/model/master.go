@@ -165,6 +165,7 @@ type Contract struct {
 	Division         *string    `gorm:"type:varchar" json:"division,omitempty"`
 	ContractCategory *string    `gorm:"type:varchar" json:"contract_category,omitempty"`
 	JobDescription   *string    `gorm:"type:text" json:"job_description,omitempty"`
+	ForRequirement   *string    `gorm:"type:text" json:"for_requirement,omitempty"`
 	ContractDate     *string    `gorm:"type:date" json:"contract_date,omitempty"`
 	Status           *string    `gorm:"type:varchar" json:"status,omitempty"`
 	TotalAmount      float64    `gorm:"type:numeric" json:"total_amount"`
@@ -173,3 +174,21 @@ type Contract struct {
 }
 
 func (Contract) TableName() string { return "contracts" }
+
+type ContractItem struct {
+	ID                    uuid.UUID  `gorm:"type:uuid;primaryKey;default:uuid_generate_v4()" json:"id"`
+	ContractID            uuid.UUID  `gorm:"type:uuid;not null" json:"contract_id"`
+	ItemID                *uuid.UUID `gorm:"type:uuid" json:"item_id,omitempty"`
+	SourceItemCode        string     `gorm:"type:text;not null" json:"source_item_code"`
+	ItemNameSnapshot      string     `gorm:"type:text;not null" json:"item_name_snapshot"`
+	UnitOfMeasureSnapshot string     `gorm:"type:text;not null" json:"unit_of_measure_snapshot"`
+	ContractQuantity      float64    `gorm:"type:numeric(18,3);not null" json:"contract_quantity"`
+	UnitPrice             float64    `gorm:"type:numeric(18,2);not null" json:"unit_price"`
+	TotalAmount           float64    `gorm:"type:numeric(18,2);not null" json:"total_amount"`
+	SourceSystem          string     `gorm:"type:text;not null" json:"source_system"`
+	SourceRowNumber       int        `gorm:"type:int4;not null" json:"source_row_number"`
+	CreatedAt             time.Time  `gorm:"type:timestamptz;default:now()" json:"created_at"`
+	Item                  *Item      `gorm:"foreignKey:ItemID" json:"item,omitempty"`
+}
+
+func (ContractItem) TableName() string { return "contract_items" }

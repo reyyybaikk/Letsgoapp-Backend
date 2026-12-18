@@ -518,41 +518,43 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 	invalidateAfterWrite()
 	h.reconcileSignerNotifications(txUUID)
 
-	if isFinalSignatureStage(&tx, stage) {
+	if hasStagedPublicationWorkflow(&tx) {
 		var refreshed model.Transaction
 		if err := h.baseTransactionQuery().First(&refreshed, "id = ?", txUUID).Error; err != nil {
 			_ = c.Error(err)
 			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Tanda tangan tercatat, tetapi dokumen final belum dapat dimuat."})
 			return
 		}
-		var published map[string]interface{}
-		var err error
-		if isTug34V2 {
-			published, err = h.publishTUG34TUG3(c, &refreshed)
-		} else {
-			published, err = h.publishTransaction(c, &refreshed)
-		}
-		if err != nil {
-			fallback := "Tanda tangan tercatat, tetapi PDF final belum dapat diterbitkan."
+		if isFinalSignatureStage(&refreshed, stage) {
+			var published map[string]interface{}
+			var err error
 			if isTug34V2 {
-				fallback = "Tanda tangan tercatat, tetapi PDF TUG-3 belum dapat diterbitkan."
+				published, err = h.publishTUG34TUG3(c, &refreshed)
+			} else {
+				published, err = h.publishTransaction(c, &refreshed)
 			}
-			workflowError(c, err, fallback)
+			if err != nil {
+				fallback := "Tanda tangan tercatat, tetapi PDF final belum dapat diterbitkan."
+				if isTug34V2 {
+					fallback = "Tanda tangan tercatat, tetapi PDF TUG-3 belum dapat diterbitkan."
+				}
+				workflowError(c, err, fallback)
+				return
+			}
+			invalidateAfterWrite()
+			h.reconcileSignerNotifications(txUUID)
+			message := "Tanda tangan terakhir tercatat dan PDF final dengan QR verifikasi unik per tanda tangan telah diterbitkan."
+			if isTug34V2 {
+				message = "Persetujuan final tercatat dan PDF TUG-3 telah diterbitkan. Tanda tangan TUG-4 kini dapat dilengkapi."
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"success":     true,
+				"message":     message,
+				"stage":       stage,
+				"transaction": published,
+			})
 			return
 		}
-		invalidateAfterWrite()
-		h.reconcileSignerNotifications(txUUID)
-		message := "Tanda tangan terakhir tercatat dan PDF final dengan QR verifikasi unik per tanda tangan telah diterbitkan."
-		if isTug34V2 {
-			message = "Persetujuan final tercatat dan PDF TUG-3 telah diterbitkan. Tanda tangan TUG-4 kini dapat dilengkapi."
-		}
-		c.JSON(http.StatusOK, gin.H{
-			"success":     true,
-			"message":     message,
-			"stage":       stage,
-			"transaction": published,
-		})
-		return
 	}
 
 	message := "Konfirmasi tanda tangan tercatat atas nama akun yang login."
@@ -597,7 +599,11 @@ func tug34SignerAssignmentMessage(stage string) string {
 }
 
 func isFinalSignatureStage(tx *model.Transaction, stage string) bool {
-	return (isTUG9VersionTwo(tx) || isTUG8VersionTwo(tx) || isTUG34VersionTwo(tx)) && stage == "approval"
+	return hasStagedPublicationWorkflow(tx) && (stage == "approval" || tx.Status == "APPROVED")
+}
+
+func hasStagedPublicationWorkflow(tx *model.Transaction) bool {
+	return isTUG9VersionTwo(tx) || isTUG8VersionTwo(tx) || isTUG34VersionTwo(tx)
 }
 
 func supportsDigitalSignature(tx *model.Transaction) bool {

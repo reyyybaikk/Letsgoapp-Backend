@@ -124,6 +124,14 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 		})
 		return
 	}
+	if (docType == "TUG3_4_PENERIMAAN" || docType == "TUG9_PEMAKAIAN" || docType == "TUG10_RETURN") &&
+		(trimmedPtr(req.SigInspectorURL) != nil || trimmedPtr(req.SigRecipientURL) != nil) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Tanda tangan dokumen harus dicatat server berdasarkan akun yang terautentikasi.",
+		})
+		return
+	}
 
 	if len(req.Items) == 0 || len(req.Items) > 100 {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Transaksi harus memuat 1 sampai 100 item."})
@@ -215,6 +223,10 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 		payload["tug9_workflow_version"] = 2
 		payload["tug9_workflow_stage"] = "warehouse_head"
 	}
+	if docType == "TUG9_PEMAKAIAN" {
+		payload["tug9_workflow_version"] = 2
+		payload["tug9_workflow_stage"] = "warehouse_head"
+	}
 
 	// Dokumen bertahap dibuat sebagai DRAFT tanpa nomor; nomor dokumen baru
 	// dialokasikan saat publikasi. Dokumen lain langsung memperoleh nomor.
@@ -225,56 +237,96 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 
 	var result map[string]interface{}
 	var err error
-	if docType == "TUG3_4_PENERIMAAN" || docType == "TUG10_RETURN" {
-		err = h.db.Transaction(func(dbTx *gorm.DB) error {
-			var rpcErr error
-			result, rpcErr = callRPC(dbTx, function, payload)
-			if rpcErr != nil {
-				return rpcErr
+	var autoSignatureReference string
+	var autoSignedStages []string
+	err = h.db.Transaction(func(dbTx *gorm.DB) error {
+		var rpcErr error
+		result, rpcErr = callRPC(dbTx, function, payload)
+		if rpcErr != nil {
+			return rpcErr
+		}
+		rawID, ok := result["id"].(string)
+		if !ok || strings.TrimSpace(rawID) == "" {
+			return fmt.Errorf("create transaction RPC did not return an ID")
+		}
+		transactionID, parseErr := uuid.Parse(rawID)
+		if parseErr != nil {
+			return fmt.Errorf("create transaction RPC returned an invalid ID: %w", parseErr)
+		}
+		if docType == "TUG3_4_PENERIMAAN" {
+			update := dbTx.Model(&model.Transaction{}).
+				Where("id = ?", transactionID).
+				Update("project_category", payload["project_category"])
+			if update.Error != nil {
+				return fmt.Errorf("failed to persist TUG 3/4 project category: %w", update.Error)
 			}
-			transactionID, ok := result["id"].(string)
-			if !ok || strings.TrimSpace(transactionID) == "" {
-				return fmt.Errorf("create transaction RPC did not return an ID")
+			if update.RowsAffected != 1 {
+				return fmt.Errorf("transaction was created but project category was not persisted")
 			}
-			if docType == "TUG3_4_PENERIMAAN" {
-				update := dbTx.Model(&model.Transaction{}).
-					Where("id = ?", transactionID).
-					Update("project_category", payload["project_category"])
-				if update.Error != nil {
-					return fmt.Errorf("failed to persist TUG 3/4 project category: %w", update.Error)
-				}
-				if update.RowsAffected != 1 {
-					return fmt.Errorf("transaction was created but project category was not persisted")
-				}
+		}
+		if docType == "TUG10_RETURN" {
+			update := dbTx.Model(&model.Transaction{}).
+				Where("id = ?", transactionID).
+				Updates(map[string]interface{}{
+					"tug10_workflow_version": int16(2),
+					"tug10_workflow_stage":   "inspector",
+				})
+			if update.Error != nil {
+				return fmt.Errorf("gagal mengaktifkan workflow TUG 10 tiga penanda tangan: %w", update.Error)
 			}
-			if docType == "TUG10_RETURN" {
-				version := int16(2)
-				update := dbTx.Model(&model.Transaction{}).
-					Where("id = ?", transactionID).
-					Updates(map[string]interface{}{
-						"tug10_workflow_version": version,
-						"tug10_workflow_stage":   "inspector",
-					})
-				if update.Error != nil {
-					return fmt.Errorf("gagal mengaktifkan workflow TUG 10 tiga penanda tangan: %w", update.Error)
-				}
-				if update.RowsAffected != 1 {
-					return fmt.Errorf("transaksi dibuat tetapi workflow TUG 10 tidak berhasil diaktifkan")
-				}
+			if update.RowsAffected != 1 {
+				return fmt.Errorf("transaksi dibuat tetapi workflow TUG 10 tidak berhasil diaktifkan")
 			}
-			return nil
-		})
-	} else {
-		result, err = callRPC(h.db, function, payload)
-	}
+		}
+
+		var transaction model.Transaction
+		if err := dbTx.First(&transaction, "id = ?", transactionID).Error; err != nil {
+			return fmt.Errorf("load newly created transaction: %w", err)
+		}
+		autoSignedStages, autoSignatureReference, err = h.autoSignCreatorAtCreation(
+			c.Request.Context(), c, dbTx, &transaction,
+		)
+		if err != nil {
+			return err
+		}
+		result["status"] = transaction.Status
+		if transaction.DocNumber != nil {
+			result["doc_number"] = *transaction.DocNumber
+		}
+		if transaction.Tug9WorkflowStage != nil {
+			result["tug9_workflow_stage"] = *transaction.Tug9WorkflowStage
+		}
+		if transaction.Tug8WorkflowStage != nil {
+			result["tug8_workflow_stage"] = *transaction.Tug8WorkflowStage
+		}
+		if transaction.Tug10WorkflowStage != nil {
+			result["tug10_workflow_stage"] = *transaction.Tug10WorkflowStage
+		}
+		if len(autoSignedStages) > 0 {
+			result["auto_signed_stages"] = autoSignedStages
+		}
+		return nil
+	})
 	if err != nil {
+		if autoSignatureReference != "" {
+			_ = os.Remove(storage.LocalPath(autoSignatureReference))
+			if deleteErr := storage.DeleteReference(context.Background(), autoSignatureReference); deleteErr != nil {
+				_ = c.Error(deleteErr)
+			}
+		}
 		workflowError(c, err, "Transaksi belum dapat disimpan.")
 		return
+	}
+	if autoSignatureReference != "" && storage.CloudStorageEnabled() {
+		_ = os.Remove(storage.LocalPath(autoSignatureReference))
 	}
 
 	invalidateAfterWrite()
 	if rawID, ok := result["id"].(string); ok {
 		if transactionID, parseErr := uuid.Parse(rawID); parseErr == nil {
+			if docType == "TUG5_PERMINTAAN" && h.notifications != nil {
+				h.notifications.NotifyNewTUG5Request(c.Request.Context(), transactionID)
+			}
 			h.reconcileSignerNotifications(transactionID)
 		}
 	}

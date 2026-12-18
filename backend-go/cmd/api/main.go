@@ -111,6 +111,7 @@ func main() {
 	r.GET("/recipient/signing.js", recipientSigningH.Script)
 
 	api := r.Group("/api")
+	api.Use(middleware.ConditionalETag())
 	api.Use(middleware.RequireDatabase(db))
 	publicRecipientSigning := api.Group("/public/recipient-signing")
 	publicRecipientSigning.Use(middleware.NewRequestRateLimiter(30, time.Minute, 10000).Middleware())
@@ -152,6 +153,7 @@ func main() {
 			master.GET("/categories", masterH.GetCategories)
 			master.GET("/units", masterH.GetUnits)
 			master.GET("/contracts", masterH.GetContracts)
+			master.GET("/contracts/:id/items", masterH.GetContractItems)
 			master.GET("/officers", masterH.GetOfficers)
 			master.GET("/tug10-signers", masterH.GetTUG10Signers)
 			master.GET("/functions-works", masterH.GetFunctionsWorks)

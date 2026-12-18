@@ -29,6 +29,11 @@ type notificationPushSender interface {
 	Send(context.Context, *messaging.Message) (string, error)
 }
 
+const (
+	tug5RequestNotificationStage = "new_request"
+	tug5RequestNotificationType  = "tug5_new_request"
+)
+
 type NotificationHandler struct {
 	db     *gorm.DB
 	sender notificationPushSender
@@ -253,6 +258,235 @@ func (h *NotificationHandler) ReconcileTransaction(transactionID uuid.UUID) {
 	}
 }
 
+func (h *NotificationHandler) NotifyNewTUG5Request(ctx context.Context, transactionID uuid.UUID) {
+	if h == nil || h.db == nil {
+		return
+	}
+	if err := h.queueNewTUG5RequestNotifications(ctx, transactionID); err != nil {
+		slog.Error("failed to queue new TUG 5 notifications", "transaction_id", transactionID, "error", err)
+	}
+}
+
+func (h *NotificationHandler) syncNewTUG5Requests(ctx context.Context) {
+	var pending []struct {
+		ID uuid.UUID `gorm:"column:id"`
+	}
+	if err := h.db.WithContext(ctx).Raw(`
+		SELECT tx.id
+		FROM public.transactions AS tx
+		WHERE tx.doc_type::text = 'TUG5_PERMINTAAN'
+		  AND NOT EXISTS (
+		      SELECT 1
+		      FROM public.tug5_notification_dispatches AS dispatch
+		      WHERE dispatch.transaction_id = tx.id
+		  )
+		ORDER BY tx.created_at, tx.id
+		LIMIT 100
+	`).Scan(&pending).Error; err != nil {
+		slog.Error("failed to find new TUG 5 requests for notifications", "error", err)
+		return
+	}
+	for _, transaction := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := h.queueNewTUG5RequestNotifications(ctx, transaction.ID); err != nil {
+			slog.Error("failed to queue new TUG 5 notifications",
+				"transaction_id", transaction.ID,
+				"error", err,
+			)
+		}
+	}
+}
+
+func (h *NotificationHandler) queueNewTUG5RequestNotifications(ctx context.Context, transactionID uuid.UUID) error {
+	return h.db.WithContext(ctx).Transaction(func(dbTx *gorm.DB) error {
+		var transaction model.Transaction
+		if err := dbTx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			First(&transaction, "id = ?", transactionID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return fmt.Errorf("load new TUG 5 request: %w", err)
+		}
+		if transaction.DocType != "TUG5_PERMINTAAN" {
+			return nil
+		}
+
+		var alreadyDispatched bool
+		if err := dbTx.Raw(`
+			SELECT EXISTS (
+				SELECT 1
+				FROM public.tug5_notification_dispatches
+				WHERE transaction_id = ?
+			)
+		`, transaction.ID).Scan(&alreadyDispatched).Error; err != nil {
+			return fmt.Errorf("check TUG 5 notification dispatch: %w", err)
+		}
+		if alreadyDispatched {
+			return nil
+		}
+
+		var unitScope struct {
+			WarehouseID *uuid.UUID `gorm:"column:warehouse_id"`
+			UnitName    *string    `gorm:"column:unit_name"`
+		}
+		if err := dbTx.Raw(`
+			SELECT
+				COALESCE(unit.warehouse_id, request.target_warehouse_id, request.source_warehouse_id) AS warehouse_id,
+				unit.unit_name
+			FROM public.transactions AS request
+			LEFT JOIN public.operational_units AS unit ON unit.id = request.target_unit_id
+			WHERE request.id = ?
+		`, transaction.ID).Scan(&unitScope).Error; err != nil {
+			return fmt.Errorf("resolve TUG 5 unit and warehouse: %w", err)
+		}
+		if unitScope.WarehouseID == nil {
+			return fmt.Errorf("TUG 5 request has no unit warehouse assignment")
+		}
+
+		recipients, err := tug5NotificationRecipients(dbTx, *unitScope.WarehouseID)
+		if err != nil {
+			return err
+		}
+		docNumber := "Permintaan TUG 5"
+		if transaction.DocNumber != nil && strings.TrimSpace(*transaction.DocNumber) != "" {
+			docNumber = strings.TrimSpace(*transaction.DocNumber)
+		}
+		unitName := "unit kerja"
+		if unitScope.UnitName != nil && strings.TrimSpace(*unitScope.UnitName) != "" {
+			unitName = strings.TrimSpace(*unitScope.UnitName)
+		}
+		title := "Permintaan barang TUG 5 baru"
+		body := fmt.Sprintf("%s dari unit %s telah dibuat.", docNumber, unitName)
+
+		for _, recipient := range recipients {
+			var notificationID uuid.UUID
+			err := dbTx.Raw(`
+				INSERT INTO public.app_notifications (
+					user_id, transaction_id, stage, notification_type, title, body
+				)
+				VALUES (?, ?, ?, ?, ?, ?)
+				ON CONFLICT (user_id, transaction_id, stage, notification_type) DO NOTHING
+				RETURNING id
+			`, recipient.ID, transaction.ID, tug5RequestNotificationStage,
+				tug5RequestNotificationType, title, body,
+			).Row().Scan(&notificationID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("create TUG 5 app notification: %w", err)
+			}
+
+			dedupeKey := fmt.Sprintf("%s:%s", notificationID, tug5RequestNotificationType)
+			if err := dbTx.Exec(`
+				INSERT INTO public.notification_outbox (
+					user_id, notification_id, dedupe_key, title, body, transaction_id, stage
+				)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+				ON CONFLICT (dedupe_key) DO NOTHING
+			`, recipient.ID, notificationID, dedupeKey, title, body,
+				transaction.ID, tug5RequestNotificationStage,
+			).Error; err != nil {
+				return fmt.Errorf("queue TUG 5 push notification: %w", err)
+			}
+		}
+
+		if err := dbTx.Exec(`
+			INSERT INTO public.tug5_notification_dispatches (transaction_id)
+			VALUES (?)
+			ON CONFLICT (transaction_id) DO NOTHING
+		`, transaction.ID).Error; err != nil {
+			return fmt.Errorf("mark TUG 5 notifications dispatched: %w", err)
+		}
+		return nil
+	})
+}
+
+func tug5NotificationRecipients(db *gorm.DB, warehouseID uuid.UUID) ([]notificationRecipient, error) {
+	query, args := tug5NotificationRecipientQuery(warehouseID)
+	var recipients []notificationRecipient
+	if err := db.Raw(query, args...).Scan(&recipients).Error; err != nil {
+		return nil, fmt.Errorf("resolve TUG 5 notification recipients: %w", err)
+	}
+	return recipients, nil
+}
+
+func tug5NotificationRecipientQuery(warehouseID uuid.UUID) (string, []interface{}) {
+	const query = `
+		SELECT DISTINCT account.id
+		FROM public.users AS account
+		JOIN public.roles AS role ON role.id = account.role_id
+		WHERE account.is_active
+		  AND (
+		      (
+		          role.role_key = 'pic_gudang'
+		          AND (
+		              account.primary_warehouse_id = ?
+		              OR EXISTS (
+		                  SELECT 1 FROM public.warehouse_officers AS officer
+		                  WHERE officer.user_id = account.id
+		                    AND officer.warehouse_id = ?
+		                    AND officer.position_type = 'PIC_GUDANG'
+		                    AND officer.is_active
+		              )
+		              OR EXISTS (
+		                  SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
+		                  WHERE global_role.user_id = account.id
+		                    AND global_role.position_type = 'PIC_GUDANG'
+		                    AND global_role.is_active
+		              )
+		          )
+		      )
+		      OR (
+		          role.role_key = 'pemeriksa'
+		          AND (
+		              account.primary_warehouse_id = ?
+		              OR EXISTS (
+		                  SELECT 1 FROM public.warehouse_officers AS officer
+		                  WHERE officer.user_id = account.id
+		                    AND officer.warehouse_id = ?
+		                    AND officer.position_type = 'PEMERIKSA'
+		                    AND officer.is_active
+		              )
+		              OR EXISTS (
+		                  SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
+		                  WHERE global_role.user_id = account.id
+		                    AND global_role.position_type = 'PEMERIKSA'
+		                    AND global_role.is_active
+		              )
+		          )
+		      )
+		      OR (
+		          role.role_key = 'manager'
+		          AND (
+		              account.primary_warehouse_id = ?
+		              OR EXISTS (
+		                  SELECT 1 FROM public.warehouse_officers AS officer
+		                  WHERE officer.user_id = account.id
+		                    AND officer.warehouse_id = ?
+		                    AND officer.position_type IN ('MANAGER', 'MANAGER_UNIT')
+		                    AND officer.is_active
+		              )
+		              OR EXISTS (
+		                  SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
+		                  WHERE global_role.user_id = account.id
+		                    AND global_role.position_type IN ('MANAGER', 'MANAGER_UNIT')
+		                    AND global_role.is_active
+		              )
+		          )
+		      )
+		  )
+		ORDER BY account.id
+	`
+	return query, []interface{}{
+		warehouseID, warehouseID,
+		warehouseID, warehouseID,
+		warehouseID, warehouseID,
+	}
+}
+
 func (h *NotificationHandler) reconcileTransaction(transactionID uuid.UUID) error {
 	var tx model.Transaction
 	if err := h.db.First(&tx, "id = ?", transactionID).Error; err != nil {
@@ -354,6 +588,9 @@ func (h *NotificationHandler) activateNotification(tx *model.Transaction, task n
 }
 
 func (h *NotificationHandler) notificationTasks(tx *model.Transaction) ([]notificationTask, error) {
+	if tx.DocType == "TUG5_PERMINTAAN" {
+		return nil, nil
+	}
 	if isTUG34VersionTwo(tx) {
 		if tx.Status == "DRAFT" || tx.Status == "NEEDS_CORRECTION" {
 			stage := workflowStage(tx.Tug9WorkflowStage, tx.CorrectionStage, tx.Status)
@@ -398,14 +635,13 @@ func (h *NotificationHandler) notificationTasks(tx *model.Transaction) ([]notifi
 
 	switch tx.Status {
 	case "DRAFT":
-		var tasks []notificationTask
 		if tx.SigInspectorURL == nil {
-			tasks = append(tasks, tasksForStage(tx, "inspector")...)
+			return tasksForStage(tx, "inspector"), nil
 		}
 		if tx.SigRecipientURL == nil {
-			tasks = append(tasks, tasksForStage(tx, "recipient")...)
+			return tasksForStage(tx, "recipient"), nil
 		}
-		return tasks, nil
+		return nil, nil
 	case "SUBMITTED":
 		if tx.SigVerificationURL == nil {
 			return tasksForStage(tx, "verification"), nil
@@ -508,11 +744,11 @@ func tasksForStage(tx *model.Transaction, stage string) []notificationTask {
 			task.warehouseID = tx.SourceWarehouseID
 		} else if tx.DocType == "TUG3_4_PENERIMAAN" || isTUG10VersionTwo(tx) {
 			task.warehouseID = tx.TargetWarehouseID
-			if isTUG10VersionTwo(tx) && tx.InspectorName != nil {
-				task.signerName = strings.TrimSpace(*tx.InspectorName)
-			}
 		} else {
 			task.warehouseID = tx.SourceWarehouseID
+		}
+		if tx.DocType == "TUG10_RETURN" && tx.InspectorName != nil {
+			task.signerName = strings.TrimSpace(*tx.InspectorName)
 		}
 	case "approval":
 		task.roleKey, task.positionType = "manager", "MANAGER"
@@ -526,6 +762,9 @@ func tasksForStage(tx *model.Transaction, stage string) []notificationTask {
 	case "recipient":
 		task.roleKey, task.positionType = "pic_gudang", "PIC_GUDANG"
 		task.warehouseID = tx.TargetWarehouseID
+		if tx.DocType == "TUG10_RETURN" && tx.RecipientName != nil {
+			task.signerName = strings.TrimSpace(*tx.RecipientName)
+		}
 	case "committee_member_1", "committee_member_3", "committee_member_4", "committee_member_5":
 		task.warehouseID = tx.TargetWarehouseID
 	default:
@@ -673,56 +912,18 @@ func (h *NotificationHandler) genericNotificationRecipients(
 	tx *model.Transaction,
 	task notificationTask,
 ) ([]notificationRecipient, error) {
-	if task.roleKey == "" {
-		return nil, nil
-	}
-	var roleAssignment string
-	switch task.roleKey {
-	case "manager":
-		roleAssignment = `
-			OR EXISTS (
-				SELECT 1 FROM public.warehouse_officers AS assigned
-				WHERE assigned.user_id = account.id
-				  AND assigned.is_active
-				  AND (
-				      assigned.position_type IN ('MANAGER', 'MANAGER_UNIT')
-				      OR upper(replace(btrim(COALESCE(assigned.role_title, '')), ' ', '')) LIKE 'MANAGERUNIT%'
-				  )
-			)`
-	case "pemeriksa":
-		roleAssignment = `
-			OR EXISTS (
-				SELECT 1 FROM public.warehouse_officers AS assigned
-				WHERE assigned.user_id = account.id
-				  AND assigned.is_active
-				  AND assigned.position_type = 'PEMERIKSA'
-			)
-			OR EXISTS (
-				SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
-				WHERE global_role.user_id = account.id
-				  AND global_role.position_type = 'PEMERIKSA'
-				  AND global_role.is_active
-			)`
-	case "pic_gudang":
-		roleAssignment = `
-			OR EXISTS (
-				SELECT 1 FROM public.warehouse_officers AS assigned
-				WHERE assigned.user_id = account.id
-				  AND assigned.is_active
-				  AND assigned.position_type = 'PIC_GUDANG'
-			)
-			OR EXISTS (
-				SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
-				WHERE global_role.user_id = account.id
-				  AND global_role.position_type = 'PIC_GUDANG'
-				  AND global_role.is_active
-			)`
-	default:
+	roleKeys := notificationRoleKeys(task.stage)
+	if len(roleKeys) == 0 {
 		return nil, nil
 	}
 
 	scopeConditions := []string{"account.global_warehouse_access"}
-	args := []interface{}{task.roleKey}
+	args := make([]interface{}, 0, len(roleKeys)+3)
+	rolePlaceholders := make([]string, 0, len(roleKeys))
+	for _, roleKey := range roleKeys {
+		rolePlaceholders = append(rolePlaceholders, "?")
+		args = append(args, roleKey)
+	}
 	for _, warehouseID := range []*uuid.UUID{tx.SourceWarehouseID, tx.TargetWarehouseID} {
 		if warehouseID == nil {
 			continue
@@ -730,7 +931,7 @@ func (h *NotificationHandler) genericNotificationRecipients(
 		scopeConditions = append(scopeConditions, "account.primary_warehouse_id = ?")
 		args = append(args, *warehouseID)
 	}
-	if task.roleKey == "manager" {
+	if task.stage == "approval" {
 		scopeConditions = append(scopeConditions, "(role.role_key = 'manager' AND account.primary_warehouse_id IS NULL)")
 	}
 	query := `
@@ -738,16 +939,41 @@ func (h *NotificationHandler) genericNotificationRecipients(
 		FROM public.users AS account
 		JOIN public.roles AS role ON role.id = account.role_id
 		WHERE account.is_active
-		  AND (
-		      role.role_key = ? ` + roleAssignment + `
-		  )
+		  AND role.role_key IN (` + strings.Join(rolePlaceholders, ", ") + `)
 		  AND (` + strings.Join(scopeConditions, " OR ") + `)
-		ORDER BY account.id`
+		`
+	if tx.DocType == "TUG10_RETURN" {
+		if strings.TrimSpace(task.signerName) == "" {
+			return nil, nil
+		}
+		query += `
+		  AND regexp_replace(lower(btrim(COALESCE(NULLIF(account.full_name, ''), account.username))), '\s+', ' ', 'g')
+		      = regexp_replace(lower(btrim(?)), '\s+', ' ', 'g')`
+		args = append(args, task.signerName)
+	}
+	query += " ORDER BY account.id"
 	var recipients []notificationRecipient
 	if err := h.db.Raw(query, args...).Scan(&recipients).Error; err != nil {
 		return nil, fmt.Errorf("resolve signer accounts: %w", err)
 	}
 	return recipients, nil
+}
+
+func notificationRoleKeys(stage string) []string {
+	switch stage {
+	case "inspector":
+		return []string{"pemeriksa"}
+	case "verification":
+		return []string{"pemeriksa", "pic_gudang"}
+	case "recipient":
+		return []string{"lapangan", "pic_gudang"}
+	case "warehouse_head":
+		return []string{"pic_gudang"}
+	case "approval":
+		return []string{"manager"}
+	default:
+		return nil
+	}
 }
 
 func displayDocType(docType string) string {
@@ -830,7 +1056,14 @@ func (h *NotificationHandler) Run(ctx context.Context) {
 			return
 		}
 	}
+	tug5DispatchesAvailable := h.db.Migrator().HasTable("tug5_notification_dispatches")
+	if !tug5DispatchesAvailable {
+		slog.Error("TUG 5 request notifications are unavailable; apply migrations/029_tug5_request_notifications.sql")
+	}
 	h.syncOpenTransactions(ctx)
+	if tug5DispatchesAvailable {
+		h.syncNewTUG5Requests(ctx)
+	}
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
@@ -839,6 +1072,9 @@ func (h *NotificationHandler) Run(ctx context.Context) {
 			return
 		case <-ticker.C:
 			h.syncOpenTransactions(ctx)
+			if tug5DispatchesAvailable {
+				h.syncNewTUG5Requests(ctx)
+			}
 			h.enqueueDueReminders(ctx)
 			if h.sender != nil {
 				h.deliverOutbox(ctx)

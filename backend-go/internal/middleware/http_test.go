@@ -81,3 +81,49 @@ func TestLoginRateLimiterDoesNotCountSuccessfulLogins(t *testing.T) {
 		}
 	}
 }
+
+func TestConditionalETagReturnsNotModifiedForUnchangedJSON(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.Use(ConditionalETag())
+	value := "unchanged"
+	router.GET("/api/data", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"value": value})
+	})
+
+	first := httptest.NewRecorder()
+	router.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/data", nil))
+	if first.Code != http.StatusOK {
+		t.Fatalf("first response status = %d, want %d", first.Code, http.StatusOK)
+	}
+	etag := first.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("first response has no ETag")
+	}
+	if got := first.Header().Get("Cache-Control"); got != "private, no-cache, must-revalidate" {
+		t.Fatalf("unexpected Cache-Control: %q", got)
+	}
+
+	unchanged := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/api/data", nil)
+	request.Header.Set("If-None-Match", etag)
+	router.ServeHTTP(unchanged, request)
+	if unchanged.Code != http.StatusNotModified {
+		t.Fatalf("unchanged response status = %d, want %d", unchanged.Code, http.StatusNotModified)
+	}
+	if unchanged.Body.Len() != 0 {
+		t.Fatalf("unchanged response body has %d bytes, want none", unchanged.Body.Len())
+	}
+
+	value = "updated"
+	updated := httptest.NewRecorder()
+	request = httptest.NewRequest(http.MethodGet, "/api/data", nil)
+	request.Header.Set("If-None-Match", etag)
+	router.ServeHTTP(updated, request)
+	if updated.Code != http.StatusOK {
+		t.Fatalf("updated response status = %d, want %d", updated.Code, http.StatusOK)
+	}
+	if updated.Header().Get("ETag") == etag {
+		t.Fatal("updated response retained the old ETag")
+	}
+}

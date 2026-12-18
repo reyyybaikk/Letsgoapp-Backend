@@ -87,6 +87,57 @@ func (h *MasterHandler) GetContracts(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "contracts": contracts})
 }
 
+func (h *MasterHandler) GetContractItems(c *gin.Context) {
+	contractID, err := uuid.Parse(strings.TrimSpace(c.Param("id")))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "ID kontrak tidak valid."})
+		return
+	}
+
+	var contract model.Contract
+	if err := h.db.Select("id").First(&contract, "id = ?", contractID).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			c.JSON(http.StatusNotFound, gin.H{"success": false, "message": "Kontrak tidak ditemukan."})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Kontrak belum dapat dimuat."})
+		return
+	}
+
+	var contractItems []model.ContractItem
+	if err := h.db.Preload("Item").
+		Where("contract_id = ?", contractID).
+		Order("source_row_number ASC").
+		Find(&contractItems).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Daftar material kontrak belum dapat dimuat."})
+		return
+	}
+
+	items := make([]gin.H, 0, len(contractItems))
+	for _, contractItem := range contractItems {
+		itemCode := contractItem.SourceItemCode
+		itemName := contractItem.ItemNameSnapshot
+		unitOfMeasure := contractItem.UnitOfMeasureSnapshot
+		if contractItem.Item != nil {
+			itemCode = contractItem.Item.ItemCode
+			itemName = contractItem.Item.Name
+			unitOfMeasure = contractItem.Item.UnitOfMeasure
+		}
+		items = append(items, gin.H{
+			"id":              contractItem.ID,
+			"item_id":         contractItem.ItemID,
+			"item_code":       itemCode,
+			"name":            itemName,
+			"unit_of_measure": unitOfMeasure,
+			"quantity":        contractItem.ContractQuantity,
+			"unit_price":      contractItem.UnitPrice,
+			"total_amount":    contractItem.TotalAmount,
+		})
+	}
+
+	c.JSON(http.StatusOK, gin.H{"success": true, "items": items})
+}
+
 func (h *MasterHandler) GetCategories(c *gin.Context) {
 	cacheKey := "master_categories"
 	if cached, ok := cache.GlobalCache.Get(cacheKey); ok {
@@ -106,9 +157,12 @@ func (h *MasterHandler) GetCategories(c *gin.Context) {
 
 func (h *MasterHandler) GetUnits(c *gin.Context) {
 	cacheKey := "master_units"
-	if cached, ok := cache.GlobalCache.Get(cacheKey); ok {
-		c.JSON(http.StatusOK, gin.H{"success": true, "units": cached, "cached": true})
-		return
+	forceRefresh := strings.EqualFold(strings.TrimSpace(c.Query("refresh")), "true")
+	if !forceRefresh {
+		if cached, ok := cache.GlobalCache.Get(cacheKey); ok {
+			c.JSON(http.StatusOK, gin.H{"success": true, "units": cached, "cached": true})
+			return
+		}
 	}
 
 	var units []model.OperationalUnit
