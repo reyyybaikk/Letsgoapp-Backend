@@ -158,6 +158,18 @@ paths:
           schema: { type: string }
       responses:
         "200": { $ref: "#/components/responses/JsonSuccess" }
+  /master/tug10-signers:
+    get:
+      tags: [Master]
+      summary: List active TUG-10 inspectors and warehouse PICs authorized for a warehouse
+      parameters:
+        - $ref: "#/components/parameters/WarehouseId"
+      responses:
+        "200": { $ref: "#/components/responses/JsonSuccess" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unavailable" }
   /master/functions-works:
     get:
       tags: [Master]

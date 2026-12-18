@@ -86,6 +86,11 @@ func TestTUG10SignerRecipientQueryTargetsNamedSignersAndManagerUnit(t *testing.T
 		!reflect.DeepEqual(inspectorArgs[len(inspectorArgs)-1], "Norman") {
 		t.Fatal("TUG-10 inspector notification should target the assigned full name")
 	}
+	if !strings.Contains(inspectorQuery, "role.role_key IN ('pemeriksa', 'pic_gudang')") ||
+		!strings.Contains(inspectorQuery, "global_warehouse_officer_roles") ||
+		!strings.Contains(inspectorQuery, "position_type IN ('PEMERIKSA', 'PIC_GUDANG')") {
+		t.Fatal("TUG-10 inspector notification should include assigned global and warehouse PICs")
+	}
 	if count := strings.Count(inspectorQuery, "?"); count != len(inspectorArgs) {
 		t.Fatalf("inspector query has %d placeholders for %d args", count, len(inspectorArgs))
 	}

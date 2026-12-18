@@ -149,7 +149,12 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 	}
 
 	// Validasi pembatasan unit / warehouse
-	if !isUserWarehouseAuthorized(claims, &tx) {
+	warehouseAuthorized := isUserWarehouseAuthorized(claims, &tx)
+	if !warehouseAuthorized && isTUG10VersionTwo(&tx) && stage == "inspector" &&
+		(claims.HasRole("pemeriksa") || claims.HasRole("pic_gudang")) {
+		warehouseAuthorized = h.isTUG10InspectorWarehouseAssigned(c, &tx)
+	}
+	if !warehouseAuthorized {
 		c.JSON(http.StatusForbidden, gin.H{
 			"success": false,
 			"message": "Akses ditolak: Anda tidak memiliki wewenang pada unit kerja transaksi ini.",
@@ -176,10 +181,15 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 			return
 		}
 	case "inspector":
-		if !claims.HasRole("pemeriksa") {
+		if !claims.HasRole("pemeriksa") &&
+			!(isTUG10VersionTwo(&tx) && claims.HasRole("pic_gudang")) {
+			message := "Akses ditolak: Hanya Tim Pemeriksa yang berhak menandatangani pemeriksaan fisik/mutu."
+			if isTUG10VersionTwo(&tx) {
+				message = "Akses ditolak: Tahap Penerima/Pemeriksa hanya dapat ditandatangani Pemeriksa atau PIC Gudang yang ditugaskan."
+			}
 			c.JSON(http.StatusForbidden, gin.H{
 				"success": false,
-				"message": "Akses ditolak: Hanya Tim Pemeriksa yang berhak menandatangani pemeriksaan fisik/mutu.",
+				"message": message,
 			})
 			return
 		}

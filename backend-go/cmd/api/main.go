@@ -153,6 +153,7 @@ func main() {
 			master.GET("/units", masterH.GetUnits)
 			master.GET("/contracts", masterH.GetContracts)
 			master.GET("/officers", masterH.GetOfficers)
+			master.GET("/tug10-signers", masterH.GetTUG10Signers)
 			master.GET("/functions-works", masterH.GetFunctionsWorks)
 			master.GET("/dashboard-summary", masterH.GetDashboardSummary)
 			master.GET("/monitoring-analytics", masterH.GetMonitoringAnalytics)

@@ -152,6 +152,99 @@ func (h *MasterHandler) GetOfficers(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "officers": officers})
 }
 
+// GetTUG10Signers returns active inspectors and warehouse PICs assigned to a warehouse.
+func (h *MasterHandler) GetTUG10Signers(c *gin.Context) {
+	warehouseID, err := uuid.Parse(strings.TrimSpace(c.Query("warehouse_id")))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "ID gudang tidak valid."})
+		return
+	}
+	claims := currentClaims(c)
+	target := &model.Transaction{TargetWarehouseID: &warehouseID}
+	if claims == nil || !isUserWarehouseAuthorized(claims, target) {
+		c.JSON(http.StatusForbidden, gin.H{"success": false, "message": "Akses ditolak untuk gudang yang dipilih."})
+		return
+	}
+
+	var signers []struct {
+		ID           uuid.UUID `json:"id"`
+		OfficerName  string    `json:"officer_name"`
+		RoleTitle    string    `json:"role_title"`
+		PositionType string    `json:"position_type"`
+	}
+	err = h.db.Raw(`
+		SELECT DISTINCT
+			account.id,
+			COALESCE(NULLIF(BTRIM(account.full_name), ''), account.username) AS officer_name,
+			CASE
+				WHEN role.role_key = 'pic_gudang'
+				  OR EXISTS (
+				      SELECT 1 FROM public.warehouse_officers AS officer
+				      WHERE officer.user_id = account.id
+				        AND officer.warehouse_id = ?
+				        AND officer.position_type = 'PIC_GUDANG'
+				        AND officer.is_active
+				  )
+				  OR EXISTS (
+				      SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
+				      WHERE global_role.user_id = account.id
+				        AND global_role.position_type = 'PIC_GUDANG'
+				        AND global_role.is_active
+				  )
+				THEN 'PIC Gudang'
+				ELSE 'Pemeriksa'
+			END AS role_title,
+			CASE
+				WHEN role.role_key = 'pic_gudang'
+				  OR EXISTS (
+				      SELECT 1 FROM public.warehouse_officers AS officer
+				      WHERE officer.user_id = account.id
+				        AND officer.warehouse_id = ?
+				        AND officer.position_type = 'PIC_GUDANG'
+				        AND officer.is_active
+				  )
+				  OR EXISTS (
+				      SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
+				      WHERE global_role.user_id = account.id
+				        AND global_role.position_type = 'PIC_GUDANG'
+				        AND global_role.is_active
+				  )
+				THEN 'PIC_GUDANG'
+				ELSE 'PEMERIKSA'
+			END AS position_type
+		FROM public.users AS account
+		JOIN public.roles AS role ON role.id = account.role_id
+		WHERE account.is_active
+		  AND (
+		      (
+		          account.primary_warehouse_id = ?
+		          AND role.role_key IN ('pemeriksa', 'pic_gudang')
+		      )
+		      OR EXISTS (
+		          SELECT 1 FROM public.warehouse_officers AS officer
+		          WHERE officer.user_id = account.id
+		            AND officer.warehouse_id = ?
+		            AND officer.position_type IN ('PEMERIKSA', 'PIC_GUDANG')
+		            AND officer.is_active
+		      )
+		      OR EXISTS (
+		          SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
+		          WHERE global_role.user_id = account.id
+		            AND global_role.position_type IN ('PEMERIKSA', 'PIC_GUDANG')
+		            AND global_role.is_active
+		      )
+		  )
+		ORDER BY officer_name, role_title`,
+		warehouseID, warehouseID, warehouseID, warehouseID,
+	).Scan(&signers).Error
+	if err != nil {
+		_ = c.Error(err)
+		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Daftar petugas TUG-10 belum dapat dimuat."})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "officers": signers})
+}
+
 // defaultFunctionOptions dipakai bila tabel contracts belum memiliki data division.
 var defaultFunctionOptions = []string{
 	"PEMBANGKITAN",

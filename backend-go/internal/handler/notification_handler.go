@@ -577,6 +577,35 @@ func (h *NotificationHandler) notificationRecipients(tx *model.Transaction, task
 }
 
 func versionTwoSignerRecipientQuery(tx *model.Transaction, task notificationTask) (string, []interface{}) {
+	if isTUG10VersionTwo(tx) && task.stage == "inspector" && task.signerName != "" {
+		return `
+			SELECT DISTINCT account.id
+			FROM public.users AS account
+			JOIN public.roles AS role ON role.id = account.role_id
+			WHERE account.is_active
+			  AND (
+			      (
+			          account.primary_warehouse_id = ?
+			          AND role.role_key IN ('pemeriksa', 'pic_gudang')
+			      )
+			      OR EXISTS (
+			          SELECT 1 FROM public.warehouse_officers AS officer
+			          WHERE officer.user_id = account.id
+			            AND officer.warehouse_id = ?
+			            AND officer.position_type IN ('PEMERIKSA', 'PIC_GUDANG')
+			            AND officer.is_active
+			      )
+			      OR EXISTS (
+			          SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
+			          WHERE global_role.user_id = account.id
+			            AND global_role.position_type IN ('PEMERIKSA', 'PIC_GUDANG')
+			            AND global_role.is_active
+			      )
+			  )
+			  AND lower(btrim(COALESCE(NULLIF(account.full_name, ''), account.username)))
+			      = lower(btrim(?))`,
+			[]interface{}{*task.warehouseID, *task.warehouseID, task.signerName}
+	}
 	officerPositionFilter := "officer.position_type = ?"
 	args := []interface{}{task.roleKey, *task.warehouseID, *task.warehouseID, task.positionType}
 	if task.roleKey == "manager" && isTUG10VersionTwo(tx) {

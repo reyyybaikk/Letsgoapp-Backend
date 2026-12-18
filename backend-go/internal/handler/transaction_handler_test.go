@@ -269,7 +269,7 @@ func TestCanSignTUG10ThreeSignerWorkflow(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	version := int16(2)
 	inspectorName := "Norman"
-	recipientName := "Petugas Lapangan"
+	recipientName := inspectorName
 	inspectorSignature := "inspector.png"
 	warehouseSignature := "warehouse.png"
 	tests := []struct {
@@ -287,6 +287,14 @@ func TestCanSignTUG10ThreeSignerWorkflow(t *testing.T) {
 			fullName:  inspectorName,
 			username:  "norman",
 			role:      "pemeriksa",
+			status:    "DRAFT",
+			wantStage: "inspector",
+		},
+		{
+			name:      "assigned PIC Gudang can sign the combined first stage",
+			fullName:  inspectorName,
+			username:  "norman.pic",
+			role:      "pic_gudang",
 			status:    "DRAFT",
 			wantStage: "inspector",
 		},
@@ -354,7 +362,7 @@ func TestCanSignTUG10ThreeSignerWorkflow(t *testing.T) {
 	}
 }
 
-func TestValidateTUG10SignerNamesRequiresDifferentPeople(t *testing.T) {
+func TestValidateTUG10SignerNamesRequiresSamePerson(t *testing.T) {
 	tests := []struct {
 		name          string
 		inspectorName *string
@@ -362,15 +370,15 @@ func TestValidateTUG10SignerNamesRequiresDifferentPeople(t *testing.T) {
 		wantErr       bool
 	}{
 		{
-			name:          "same name ignoring case and whitespace is rejected",
+			name:          "same name ignoring case and whitespace is accepted",
 			inspectorName: tug10TestStringPointer(" Norman  Hartopo "),
 			recipientName: tug10TestStringPointer("norman hartopo"),
-			wantErr:       true,
 		},
 		{
-			name:          "different names are accepted",
+			name:          "different names are rejected",
 			inspectorName: tug10TestStringPointer("Ayu Pemeriksa"),
 			recipientName: tug10TestStringPointer("Norman"),
+			wantErr:       true,
 		},
 		{
 			name:    "missing assignment is rejected",

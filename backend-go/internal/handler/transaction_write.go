@@ -76,8 +76,8 @@ func validateTUG10SignerNames(inspectorName, recipientName *string) error {
 	if inspector == nil || recipient == nil {
 		return errors.New("Nama Pemeriksa dan Penerima TUG 10 wajib diisi.")
 	}
-	if normalizeSignerName(*inspector) == normalizeSignerName(*recipient) {
-		return errors.New("Pemeriksa dan Penerima TUG 10 harus merupakan orang yang berbeda.")
+	if normalizeSignerName(*inspector) != normalizeSignerName(*recipient) {
+		return errors.New("Penerima dan Pemeriksa TUG 10 harus merupakan petugas yang sama.")
 	}
 	return nil
 }

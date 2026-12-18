@@ -434,9 +434,56 @@ func isTUG10AssignedSigner(claims *utils.JWTClaims, tx *model.Transaction, stage
 	}
 
 	signerName := normalizeSignerName(signerAccountName(claims))
-	return signerName != "" &&
-		signerName == normalizeSignerName(*assignedName) &&
-		signerName != normalizeSignerName(*otherName)
+	if signerName == "" || signerName != normalizeSignerName(*assignedName) {
+		return false
+	}
+	if isTUG10VersionTwo(tx) && stage == "inspector" {
+		return true
+	}
+	return signerName != normalizeSignerName(*otherName)
+}
+
+func (h *TransactionHandler) isTUG10InspectorWarehouseAssigned(c *gin.Context, tx *model.Transaction) bool {
+	userID := actorID(c)
+	if h.db == nil || userID == nil || tx == nil || tx.TargetWarehouseID == nil {
+		return false
+	}
+
+	var allowed bool
+	err := h.db.Raw(`
+		SELECT EXISTS (
+			SELECT 1
+			FROM public.users AS account
+			JOIN public.roles AS role ON role.id = account.role_id
+			WHERE account.id = ?
+			  AND account.is_active
+			  AND (
+			      (
+			          account.primary_warehouse_id = ?
+			          AND role.role_key IN ('pemeriksa', 'pic_gudang')
+			      )
+			      OR EXISTS (
+			          SELECT 1 FROM public.warehouse_officers AS officer
+			          WHERE officer.user_id = account.id
+			            AND officer.warehouse_id = ?
+			            AND officer.position_type IN ('PEMERIKSA', 'PIC_GUDANG')
+			            AND officer.is_active
+			      )
+			      OR EXISTS (
+			          SELECT 1 FROM public.global_warehouse_officer_roles AS global_role
+			          WHERE global_role.user_id = account.id
+			            AND global_role.position_type IN ('PEMERIKSA', 'PIC_GUDANG')
+			            AND global_role.is_active
+			      )
+			  )
+		)`,
+		*userID, *tx.TargetWarehouseID, *tx.TargetWarehouseID,
+	).Scan(&allowed).Error
+	if err != nil {
+		slog.Error("failed to evaluate TUG-10 signer warehouse assignment", "error", err)
+		return false
+	}
+	return allowed
 }
 
 // canSignStage menentukan tahap tanda tangan yang tersedia bagi pengguna.
@@ -452,12 +499,17 @@ func (h *TransactionHandler) canSignStage(c *gin.Context, tx *model.Transaction)
 	}
 
 	if isTUG10VersionTwo(tx) {
-		if !isUserWarehouseAuthorized(claims, tx) {
+		warehouseAuthorized := isUserWarehouseAuthorized(claims, tx)
+		if !warehouseAuthorized && tx.Status == "DRAFT" &&
+			(claims.HasRole("pemeriksa") || claims.HasRole("pic_gudang")) {
+			warehouseAuthorized = h.isTUG10InspectorWarehouseAssigned(c, tx)
+		}
+		if !warehouseAuthorized {
 			return nil
 		}
 		switch tx.Status {
 		case "DRAFT":
-			if tx.SigInspectorURL == nil && claims.HasRole("pemeriksa") &&
+			if tx.SigInspectorURL == nil && (claims.HasRole("pemeriksa") || claims.HasRole("pic_gudang")) &&
 				isTUG10AssignedSigner(claims, tx, "inspector") {
 				stage := "inspector"
 				return &stage
