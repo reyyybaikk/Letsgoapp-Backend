@@ -387,7 +387,6 @@ func TestValidateTUG10SignerNamesRequiresDifferentPeople(t *testing.T) {
 		})
 	}
 }
-
 func TestSupportsDigitalSignatureIncludesTUG10(t *testing.T) {
 	tests := []struct {
 		docType string
