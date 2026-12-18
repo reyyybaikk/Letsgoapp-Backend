@@ -231,14 +231,11 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 		return
 	}
 	if tx.DocType == "TUG10_RETURN" {
-		activeStage := h.canSignStage(c, &tx)
-		if activeStage == nil || *activeStage != stage {
-			c.JSON(http.StatusForbidden, gin.H{
-				"success": false,
-				"message": "Tanda tangan TUG 10 hanya dapat dilakukan akun yang namanya ditetapkan pada draft; Pemeriksa dan Penerima harus berbeda.",
-			})
-			return
-		}
+		c.JSON(http.StatusConflict, gin.H{
+			"success": false,
+			"message": "TUG 10 menggunakan konfirmasi tanda tangan digital tanpa gambar. QR unik untuk memverifikasi setiap tanda tangan dibuat saat PDF diterbitkan.",
+		})
+		return
 	}
 
 	ext, ok := validateImageUpload(c, maxSignatureBytes, false)
@@ -376,13 +373,11 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 		}
 		return
 	}
-	isTug9 := tx.DocType == "TUG9_PEMAKAIAN"
-	isTug8 := tx.DocType == "TUG8_MUTASI_KELUAR"
-	isTug34 := tx.DocType == "TUG3_4_PENERIMAAN"
+	isTug10 := tx.DocType == "TUG10_RETURN"
 	isTug9V2 := isTUG9VersionTwo(&tx)
 	isTug8V2 := isTUG8VersionTwo(&tx)
 	isTug34V2 := isTUG34VersionTwo(&tx)
-	if !isTug9 && !isTug8 && !isTug34 {
+	if !supportsDigitalSignature(&tx) {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "Konfirmasi tanda tangan digital tidak tersedia untuk alur dokumen ini."})
 		return
 	}
@@ -548,9 +543,13 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 		return
 	}
 
+	message := "Konfirmasi tanda tangan tercatat atas nama akun yang login."
+	if isTug10 {
+		message = "Tanda tangan digital TUG 10 berhasil dicatat; QR unik untuk verifikasi akan disertakan pada PDF final."
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"message": "Konfirmasi tanda tangan tercatat atas nama akun yang login.",
+		"message": message,
 		"stage":   stage,
 	})
 }
@@ -587,6 +586,18 @@ func tug34SignerAssignmentMessage(stage string) string {
 
 func isFinalSignatureStage(tx *model.Transaction, stage string) bool {
 	return (isTUG9VersionTwo(tx) || isTUG8VersionTwo(tx) || isTUG34VersionTwo(tx)) && stage == "approval"
+}
+
+func supportsDigitalSignature(tx *model.Transaction) bool {
+	if tx == nil {
+		return false
+	}
+	switch tx.DocType {
+	case "TUG9_PEMAKAIAN", "TUG8_MUTASI_KELUAR", "TUG3_4_PENERIMAAN", "TUG10_RETURN":
+		return true
+	default:
+		return false
+	}
 }
 
 func signerAccountName(claims *utils.JWTClaims) string {

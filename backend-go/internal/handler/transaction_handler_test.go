@@ -255,6 +255,25 @@ func TestCanSignTUG10OnlyAssignedDistinctSigner(t *testing.T) {
 	}
 }
 
+func TestSupportsDigitalSignatureIncludesTUG10(t *testing.T) {
+	tests := []struct {
+		docType string
+		want    bool
+	}{
+		{docType: "TUG10_RETURN", want: true},
+		{docType: "TUG9_PEMAKAIAN", want: true},
+		{docType: "TUG5_PERMINTAAN", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.docType, func(t *testing.T) {
+			if got := supportsDigitalSignature(&model.Transaction{DocType: tt.docType}); got != tt.want {
+				t.Fatalf("supportsDigitalSignature(%q) = %t; want %t", tt.docType, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestValidateTUG10SignerNamesRequiresDifferentPeople(t *testing.T) {
 	tests := []struct {
 		name          string
