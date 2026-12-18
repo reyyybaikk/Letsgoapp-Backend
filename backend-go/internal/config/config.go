@@ -27,6 +27,7 @@ type Config struct {
 	WhacenterDeviceID        string
 	WhacenterRecipient       string
 	FirebaseProjectID        string
+	FirebaseCredentialsJSON  string
 	FirebaseCredentialsFile  string
 	VercelRuntime            bool
 }
@@ -59,6 +60,7 @@ func LoadConfig() *Config {
 		WhacenterDeviceID:        getEnv("WHACENTER_DEVICE_ID", ""),
 		WhacenterRecipient:       getEnv("WHACENTER_RECIPIENT", ""),
 		FirebaseProjectID:        getEnv("FIREBASE_PROJECT_ID", ""),
+		FirebaseCredentialsJSON:  getEnv("FIREBASE_CREDENTIALS_JSON", ""),
 		FirebaseCredentialsFile:  getEnv("FIREBASE_CREDENTIALS_FILE", ""),
 		VercelRuntime:            getEnv("VERCEL", "") == "1",
 	}

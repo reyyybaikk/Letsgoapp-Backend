@@ -5,6 +5,21 @@ import (
 	"testing"
 )
 
+func TestLoadConfigReadsFirebaseCredentialsJSON(t *testing.T) {
+	t.Setenv("FIREBASE_CREDENTIALS_JSON", `{"type":"service_account"}`)
+	t.Setenv("FIREBASE_PROJECT_ID", "firebase-project")
+	t.Setenv("JWT_SECRET", "test-jwt-secret-with-at-least-32-characters")
+	t.Setenv("SUPABASE_URL", "")
+	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+	t.Setenv("CORS_ORIGINS", "")
+	t.Setenv("VERCEL", "")
+
+	config := LoadConfig()
+	if config.FirebaseCredentialsJSON != `{"type":"service_account"}` {
+		t.Fatal("LoadConfig() did not load FIREBASE_CREDENTIALS_JSON")
+	}
+}
+
 func TestParseCORSOriginsAcceptsOnlySpecificOrigins(t *testing.T) {
 	got, err := ParseCORSOrigins(" https://app.example.com,https://app.example.com/,http://localhost:3000 ")
 	if err != nil {

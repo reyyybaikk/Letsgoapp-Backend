@@ -64,6 +64,7 @@ func NewNotificationHandler(db *gorm.DB, cfg *config.Config) *NotificationHandle
 		return handler
 	}
 	if strings.TrimSpace(cfg.FirebaseProjectID) == "" &&
+		strings.TrimSpace(cfg.FirebaseCredentialsJSON) == "" &&
 		strings.TrimSpace(cfg.FirebaseCredentialsFile) == "" &&
 		strings.TrimSpace(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")) == "" {
 		slog.Warn("push notifications disabled: configure FIREBASE_PROJECT_ID and Firebase application credentials")
@@ -71,7 +72,9 @@ func NewNotificationHandler(db *gorm.DB, cfg *config.Config) *NotificationHandle
 	}
 
 	var options []option.ClientOption
-	if strings.TrimSpace(cfg.FirebaseCredentialsFile) != "" {
+	if credentialsJSON := strings.TrimSpace(cfg.FirebaseCredentialsJSON); credentialsJSON != "" {
+		options = append(options, option.WithCredentialsJSON([]byte(credentialsJSON)))
+	} else if strings.TrimSpace(cfg.FirebaseCredentialsFile) != "" {
 		options = append(options, option.WithCredentialsFile(cfg.FirebaseCredentialsFile))
 	}
 	firebaseConfig := &firebase.Config{}
