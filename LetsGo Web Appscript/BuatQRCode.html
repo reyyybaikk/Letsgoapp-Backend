@@ -1,0 +1,400 @@
+<script>
+// Variable global penampung antrean cetak mandiri
+let listBarangMandiri = [];
+
+/**
+ * 1. INISIALISASI AWAL (Dipicu saat loadPage('CetakMandiri'))
+ */
+function initCetakMandiri() {
+    listBarangMandiri = [];
+    renderDaftarCetakMandiri();
+    
+    // Set default tanggal penerimaan hari ini
+    document.getElementById('mandiri-tgl-terima').value = new Date().toISOString().split('T')[0];
+    document.getElementById('mandiri-tgl-kontrak').value = "";
+    document.getElementById('mandiri-kontrak').value = "";
+    document.getElementById('mandiri-qty').value = "";
+    document.getElementById('mandiri-noitem').value = "";
+    document.getElementById('mandiri-satuan').value = "";
+
+    // Ambil data user aktif secara aman
+    let nameToSearch = (typeof currentUser !== 'undefined' && currentUser.user) ? currentUser.user : "";
+
+    // PENGAMAN AMBIL DATA DARI SERVER
+    if (typeof masterDataPenerimaan === 'undefined' || !masterDataPenerimaan.user) {
+        document.getElementById('mandiri-nama').innerHTML = '<option value="">Memuat data master...</option>';
+        
+        google.script.run.withSuccessHandler(function(masterData) {
+            if (masterData && !masterData.error) {
+                masterDataPenerimaan = masterData;
+                if (typeof listSemuaBarang === 'undefined' || listSemuaBarang.length === 0) {
+                    listSemuaBarang = masterData.barang || [];
+                }
+                setupDropdownMandiriLengkap();
+            } else {
+                Swal.fire('Error', 'Gagal memuat database induk dari Google Sheet.', 'error');
+            }
+        }).getMasterDataPenerimaan(nameToSearch);
+    } else {
+        if (typeof listSemuaBarang === 'undefined' || listSemuaBarang.length === 0) {
+            listSemuaBarang = masterDataPenerimaan.barang || [];
+        }
+        setupDropdownMandiriLengkap();
+    }
+}
+
+/**
+ * 2. ISI PILIHAN DROPDOWN (Gudang, Mitra, Bidang, Nama Barang)
+ * Versi Perbaikan: Anti-Syntax Error & Parsing Aman
+ */
+function setupDropdownMandiriLengkap() {
+    const gSelect = document.getElementById('mandiri-gudang');
+    const mSelect = document.getElementById('mandiri-mitra');
+    const fSelect = document.getElementById('mandiri-fungsi');
+    const itemSelect = document.getElementById('mandiri-nama');
+    
+    if (!masterDataPenerimaan || !masterDataPenerimaan.unit) {
+        console.error("Master data unit belum siap!");
+        return;
+    }
+
+    const user = masterDataPenerimaan.user || { isAdmin: false, gudang: "" };
+    
+    // Cari index kolom fungsi secara aman
+    const headerUnit = masterDataPenerimaan.unit[0] || [];
+    const idxFungsi = headerUnit.map(function(h) { return h.toString().trim(); }).indexOf("Fungsi");
+
+    // A. SETUP DROPDOWN GUDANG
+    if (user.isAdmin === true) {
+        // Ambil list unik gudang dari baris 2 s/d terakhir
+        let semuaGudang = masterDataPenerimaan.unit.slice(1).map(function(r) { return r[0]; });
+        let listGudangUnit = [...new Set(semuaGudang)].filter(function(g) { return g !== ""; }).sort();
+        
+        gSelect.disabled = false;
+        gSelect.innerHTML = '<option value="">- Pilih Gudang -</option>' + 
+            listGudangUnit.map(function(g) { return `<option value="${g}">${g}</option>`; }).join('');
+        
+        gSelect.onchange = function() {
+            let targetGudang = gSelect.value;
+            let unitRow = masterDataPenerimaan.unit.find(function(r) { return r[0] === targetGudang; });
+            if (unitRow && idxFungsi !== -1 && unitRow[idxFungsi]) {
+                fSelect.value = unitRow[idxFungsi];
+            }
+        };
+    } else {
+        gSelect.innerHTML = `<option value="${user.gudang}">${user.gudang}</option>`;
+        gSelect.value = user.gudang;
+        gSelect.disabled = true;
+        
+        let unitRow = masterDataPenerimaan.unit.find(function(r) { return r[0] === user.gudang; });
+        if (unitRow && idxFungsi !== -1 && unitRow[idxFungsi]) {
+            fSelect.value = unitRow[idxFungsi];
+        }
+    }
+
+    // B. SETUP DROPDOWN MITRA
+    let semuaMitra = masterDataPenerimaan.mitra.slice(1).map(function(r) { return r[0]; });
+    let listMitraMurni = [...new Set(semuaMitra)].filter(function(m) { return m !== ""; }).sort();
+    mSelect.innerHTML = '<option value="">- Pilih Mitra -</option>' + 
+        listMitraMurni.map(function(m) { return `<option value="${m}">${m}</option>`; }).join('');
+
+    // C. SETUP DROPDOWN FUNGSI / BIDANG
+    if (idxFungsi !== -1) {
+        let semuaFungsi = masterDataPenerimaan.unit.slice(1).map(function(r) { return r[idxFungsi]; });
+        let listFungsi = [...new Set(semuaFungsi)].filter(function(f) { return f && f.trim() !== ""; }).sort();
+        fSelect.innerHTML = '<option value="">- Pilih Bidang -</option>' + 
+            listFungsi.map(function(f) { return `<option value="${f}">${f}</option>`; }).join('');
+    }
+
+    // D. SETUP DROPDOWN NAMA BARANG (Dari listSemuaBarang punya Boss)
+    itemSelect.innerHTML = '<option value="">-- Pilih Barang --</option>';
+    if (listSemuaBarang && listSemuaBarang.length > 0) {
+        // Filter baris header, ambil baris data saja
+        let dataBarangMurni = listSemuaBarang.slice(1);
+        dataBarangMurni.sort(function(a, b) { 
+            return a[2].toString().localeCompare(b[2].toString()); 
+        });
+        
+        dataBarangMurni.forEach(function(brg) {
+            if (brg[2]) { // Pastikan Item Description tidak kosong
+                let opt = document.createElement('option');
+                opt.value = brg[1]; // No Item / Kode Barang
+                opt.dataset.nama = brg[2]; // Item Description
+                opt.dataset.satuan = brg[3] || "Pcs"; // Satuan
+                opt.textContent = brg[2];
+                itemSelect.appendChild(opt);
+            }
+        });
+    }
+}
+
+/**
+ * 3. TRIGGER SAAT BARANG DIPILIH
+ */
+function handlePilihBarangMandiri() {
+    const selectEl = document.getElementById('mandiri-nama');
+    const optTerpilih = selectEl.options[selectEl.selectedIndex];
+
+    if (!selectEl.value) {
+        document.getElementById('mandiri-noitem').value = "";
+        document.getElementById('mandiri-satuan').value = "";
+        return;
+    }
+    document.getElementById('mandiri-noitem').value = selectEl.value;
+    document.getElementById('mandiri-satuan').value = optTerpilih.dataset.satuan || "Pcs";
+}
+
+/**
+ * 4. MASUKKAN INPUT KE LIST ANTREAN CETAK
+ * Diperbarui agar parsing tanggal aman dari format lokal browser
+ */
+function tambahItemKeDaftarCetak() {
+    const gudang = document.getElementById('mandiri-gudang').value;
+    const tglTerima = document.getElementById('mandiri-tgl-terima').value;
+    const mitra = document.getElementById('mandiri-mitra').value;
+    const fungsi = document.getElementById('mandiri-fungsi').value;
+    const kontrak = document.getElementById('mandiri-kontrak').value.trim();
+    const tglKontrak = document.getElementById('mandiri-tgl-kontrak').value;
+    
+    const selectEl = document.getElementById('mandiri-nama');
+    const optTerpilih = selectEl.options[selectEl.selectedIndex];
+    const qty = parseInt(document.getElementById('mandiri-qty').value) || 0;
+
+    if (!gudang || !tglTerima || !mitra || !kontrak || !selectEl.value || qty <= 0) {
+        Swal.fire('Oops', 'Mohon isi semua data (Gudang, Mitra, No Kontrak, Nama Barang, & Qty) terlebih dahulu, Boss!', 'warning');
+        return;
+    }
+
+    // Format tampilan tanggal Indonesia (DD/MM/YYYY)
+    let fTglTerima = tglTerima.split('-').reverse().join('/');
+    let fTglKontrak = tglKontrak ? tglKontrak.split('-').reverse().join('/') : "-";
+
+    listBarangMandiri.push({
+        namaBarang: optTerpilih.dataset.nama,
+        noItem: selectEl.value,
+        satuan: optTerpilih.dataset.satuan || "Pcs",
+        jumlah: qty,
+        gudang: gudang,
+        mitra: mitra, 
+        fungsi: fungsi,
+        kontrak: kontrak,
+        tanggalKontrak: fTglKontrak,
+        tanggal: fTglTerima
+    });
+
+    // Reset input barang saja, agar data dokumen di atasnya tetap bertahan (Biar cepat kalau input item kedua)
+    selectEl.value = "";
+    document.getElementById('mandiri-noitem').value = "";
+    document.getElementById('mandiri-satuan').value = "";
+    document.getElementById('mandiri-qty').value = "";
+
+    renderDaftarCetakMandiri();
+}
+
+/**
+ * 5. RENDER DAFTAR (Menampilkan info spesifik dokumen di bawah judul item)
+ */
+function renderDaftarCetakMandiri() {
+    const container = document.getElementById('wrapperDaftarCetakMandiri');
+    container.innerHTML = "";
+
+    if (listBarangMandiri.length === 0) {
+        container.innerHTML = `
+            <div class="text-center text-muted py-4 border rounded bg-white">
+                Belum ada barang dimasukkan. Silakan isi form di atas, Boss.
+            </div>`;
+        return;
+    }
+
+    listBarangMandiri.forEach((item, idxBarang) => {
+        let sectionHtml = `
+          <div class="card border mb-3 shadow-sm">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center py-2">
+              <div>
+                <strong class="text-dark">${item.namaBarang}</strong> 
+                <span class="badge bg-secondary ms-1">${item.noItem}</span>
+                <span class="badge bg-info text-dark ms-1">Total: ${item.jumlah} ${item.satuan}</span>
+                <br>
+                <small class="text-primary text-uppercase fw-bold" style="font-size:11px;">
+                  [Gudang: ${item.gudang}] [Kontrak: ${item.kontrak} / ${item.tanggalKontrak}] [Mitra: ${item.mitra}]
+                </small>
+              </div>
+              <div class="d-flex align-items-center gap-3">
+                <div class="d-flex align-items-center gap-1" style="width: 140px;">
+                  <small class="text-nowrap small font-weight-bold">Koli:</small>
+                  <input type="number" id="dusMandiri_${idxBarang}" value="1" min="1" 
+                         class="form-control form-control-sm text-center fw-bold" 
+                         oninput="generateKolomDusMandiri(${idxBarang}, ${item.jumlah}, '${item.satuan}')">
+                </div>
+                <button class="btn btn-outline-danger btn-sm border-0" onclick="hapusItemMandiri(${idxBarang})">
+                  <i class="fas fa-times"></i>
+                </button>
+              </div>
+            </div>
+            <div class="card-body bg-light">
+              <div id="boxDusMandiri_${idxBarang}" class="row g-2"></div>
+            </div>
+          </div>`;
+        container.insertAdjacentHTML('beforeend', sectionHtml);
+        generateKolomDusMandiri(idxBarang, item.jumlah, item.satuan);
+    });
+}
+
+function generateKolomDusMandiri(idxBarang, totalQty, namaSatuan) {
+    const jmlDus = parseInt(document.getElementById(`dusMandiri_${idxBarang}`).value) || 0;
+    const container = document.getElementById(`boxDusMandiri_${idxBarang}`);
+    container.innerHTML = "";
+    if (jmlDus <= 0) return;
+
+    let baseQty = Math.floor(totalQty / jmlDus);
+    let sisa = totalQty % jmlDus;
+
+    for (let i = 1; i <= jmlDus; i++) {
+        let currentQty = (i === 1) ? (baseQty + sisa) : baseQty;
+        let htmlDus = `
+            <div class="col-md-4 col-sm-6">
+                <div class="p-2 border rounded d-flex align-items-center gap-2 bg-white shadow-sm">
+                    <input type="checkbox" class="chk-mandiri-${idxBarang} form-check-input m-0" checked data-dus="${i}">
+                    <span class="small text-nowrap flex-grow-1 text-muted">Dus ${i}</span>
+                    <input type="number" class="qty-mandiri-${idxBarang} form-control form-control-sm text-center fw-bold" 
+                           id="valMandiri_${idxBarang}_${i}" value="${currentQty}" 
+                           oninput="balanceQtyMandiri(${idxBarang}, this, ${totalQty}, ${jmlDus})" style="width:75px;">
+                    <small class="text-muted">${namaSatuan}</small>
+                </div>
+            </div>`;
+        container.insertAdjacentHTML('beforeend', htmlDus);
+    }
+}
+
+function balanceQtyMandiri(idxBarang, inputEl, totalQty, totalDus) {
+    if (totalDus <= 1) return;
+    let dusAktif = parseInt(inputEl.id.split('_')[2]);
+    let nilaiBaru = parseInt(inputEl.value) || 0;
+    let totalDusLain = 0;
+    const semuaInput = document.querySelectorAll(`.qty-mandiri-${idxBarang}`);
+    let dusTarget = (dusAktif % totalDus) + 1;
+    let inputTarget = document.getElementById(`valMandiri_${idxBarang}_${dusTarget}`);
+
+    semuaInput.forEach(inp => {
+        let idx = parseInt(inp.id.split('_')[2]);
+        if (idx !== dusAktif && idx !== dusTarget) totalDusLain += parseInt(inp.value) || 0;
+    });
+
+    let sisa = totalQty - totalDusLain - nilaiBaru;
+    inputTarget.value = sisa < 0 ? 0 : sisa;
+}
+
+function hapusItemMandiri(index) {
+    listBarangMandiri.splice(index, 1);
+    renderDaftarCetakMandiri();
+}
+
+function resetFormCetakMandiri() {
+    initCetakMandiri();
+}
+
+/**
+ * 6. PROSES PRINT KE API ZEBRA
+ * Versi Pembersihan Total dari ES6 (Bebas Arrow, Backtick, & Spread Operator)
+ */
+function eksekusiPrintMandiriZebra() {
+    var batchDataCetak = [];
+    var serverUrl = 'http://192.168.1.12:3000/print';
+
+    if (listBarangMandiri.length === 0) {
+        Swal.fire('Kosong', 'Masukkan minimal satu barang ke dalam daftar, Boss!', 'info');
+        return;
+    }
+
+    // Menggunakan fungsi anonim biasa (bukan arrow function)
+    listBarangMandiri.forEach(function(item, idxBarang) {
+        var chks = document.querySelectorAll('.chk-mandiri-' + idxBarang + ':checked');
+        chks.forEach(function(chk) {
+            var noDus = chk.getAttribute('data-dus');
+            var qtyPerDus = document.getElementById('valMandiri_' + idxBarang + '_' + noDus).value;
+            
+            // Pengganti spread operator (...item) agar aman di GAS
+            var dataKoli = Object.assign({}, item);
+            dataKoli.qtyKoli = qtyPerDus;
+            dataKoli.labelKoli = 'Dus ' + noDus;
+            
+            batchDataCetak.push(dataKoli);
+        });
+    });
+
+    if (batchDataCetak.length === 0) {
+        Swal.fire('Peringatan', 'Harap centang koli yang ingin dicetak, Boss!', 'warning');
+        return;
+    }
+    
+    Swal.fire({
+        title: 'Mencetak...',
+        html: 'Mengirim <b>' + batchDataCetak.length + '</b> label QR ke printer...',
+        allowOutsideClick: false,
+        didOpen: function() { Swal.showLoading(); }
+    });
+
+    // Menjalankan fungsi async handling dengan cara lama agar disupport engine GAS
+    kirimBatchAntreanCetak(batchDataCetak, serverUrl);
+}
+
+/**
+ * FUNGSI PEMBANTU: Memisahkan proses async fetch loop agar terhindar dari syntax error token
+ */
+async function kirimBatchAntreanCetak(batchData, url) {
+    for (var i = 0; i < batchData.length; i += 2) {
+        var itemL = batchData[i];
+        var itemR = batchData[i+1] || null;
+
+        var zplTeks = buildZplKoli1(itemL, 195) + buildZplKoli1(itemR, 620);
+        var qrContentL = generateQrText1(itemL);
+        var qrContentR = itemR ? generateQrText1(itemR) : "";
+
+        try {
+            await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    qrUrl: 'https://quickchart.io/qr?text=' + encodeURIComponent(qrContentL) + '&size=300',
+                    qrUrl2: itemR ? 'https://quickchart.io/qr?text=' + encodeURIComponent(qrContentR) + '&size=300' : "",
+                    zplTeks: zplTeks
+                })
+            });
+        } catch (e) { 
+            console.error("Gagal cetak baris ke-" + i, e); 
+        }
+    }
+    Swal.fire('Selesai', 'Proses cetak mandiri berhasil dikirim.', 'success');
+}
+
+/**
+ * FUNGSI PEMBANTU MONDAL-MANDIR: Amankan juga fungsi text QR dari String concatenation modern
+ */
+function generateQrText1(item) {
+    if (!item) return "";
+    return "GUDANG: " + item.gudang + "\n" +
+           "TERIMA: " + item.tanggal + "\n" +
+           "MITRA: " + item.mitra + "\n" +
+           "KONTRAK: " + item.kontrak + " (" + item.tanggalKontrak + ")\n" +
+           "BARANG: " + item.namaBarang + "\n" +
+           "KODE: " + item.noItem + "\n" +
+           "QTY: " + item.qtyKoli + " " + item.satuan + "\n" +
+           "KOLI: " + item.labelKoli;
+}
+
+function buildZplKoli1(item, xPos) {
+    if (!item) return "";
+    
+    var namaPotong = item.namaBarang.substring(0, 28);
+    var mitraPotong = item.mitra.substring(0, 25);
+    var kontrakPotong = item.kontrak.substring(0, 25);
+
+    return "^FO" + xPos + ",40^A0N,24,24^FD" + item.gudang + "^FS" +
+           "^FO" + xPos + ",75^A0N,20,20^FDDist: " + mitraPotong + "^FS" +
+           "^FO" + xPos + ",105^A0N,18,18^FDKontrak: " + kontrakPotong + "^FS" +
+           "^FO" + xPos + ",135^A0N,22,22^FB300,2,0,L^FD" + namaPotong + "^FS" +
+           "^FO" + (xPos + 50) + ",190^A0N,28,28^FD" + item.qtyKoli + " " + item.satuan + "^FS" +
+           "^FO" + (xPos + 50) + ",225^A0N,22,22^FD" + item.labelKoli + "^FS";
+}
+
+</script>

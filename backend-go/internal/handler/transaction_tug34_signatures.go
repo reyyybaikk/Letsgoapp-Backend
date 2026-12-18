@@ -694,10 +694,16 @@ func (h *TransactionHandler) prepareTUG34TUG4SignatureVerifications(tx *model.Tr
 	for _, signer := range core {
 		coreByStage[signer.Stage] = signer
 		if signer.Stage == "warehouse_head" {
+			if err := renewSignatureVerificationQR(&signer); err != nil {
+				return nil, err
+			}
 			signers = append(signers, signer)
 		}
 	}
 	if manager, exists := coreByStage["approval"]; exists {
+		if err := renewSignatureVerificationQR(&manager); err != nil {
+			return nil, err
+		}
 		signers = append(signers, manager)
 	}
 	for _, stage := range tug34TUG4MemberStages(members) {
@@ -708,6 +714,9 @@ func (h *TransactionHandler) prepareTUG34TUG4SignatureVerifications(tx *model.Tr
 			sourceSigner, exists := coreByStage[reusedSignature.ReuseSourceStage]
 			if !exists || sourceSigner.ActorID == nil || sourceSigner.Token == "" || len(sourceSigner.QRCode) == 0 {
 				return nil, fmt.Errorf("tanda tangan tahap %s TUG-3 belum dapat digunakan kembali untuk %s", reusedSignature.ReuseSourceStage, stage)
+			}
+			if err := renewSignatureVerificationQR(&sourceSigner); err != nil {
+				return nil, err
 			}
 			sourceSigner.Stage = stage
 			sourceSigner.ActorID = reusedSignature.ActorID
@@ -722,15 +731,7 @@ func (h *TransactionHandler) prepareTUG34TUG4SignatureVerifications(tx *model.Tr
 			strings.TrimSpace(signature.Name) == "" || strings.TrimSpace(signature.Title) == "" {
 			return nil, fmt.Errorf("catatan tanda tangan TUG-4 %s belum lengkap", stage)
 		}
-		token, err := documentverification.GenerateToken()
-		if err != nil {
-			return nil, err
-		}
-		verificationURL, err := documentverification.VerificationURL(os.Getenv("PUBLIC_VERIFICATION_BASE_URL"), token)
-		if err != nil {
-			return nil, err
-		}
-		qrCode, err := documentverification.GenerateQRCode(verificationURL)
+		token, qrCode, err := generateSignatureVerificationQR()
 		if err != nil {
 			return nil, err
 		}

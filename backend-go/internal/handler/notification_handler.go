@@ -364,6 +364,22 @@ func (h *NotificationHandler) notificationTasks(tx *model.Transaction) ([]notifi
 		}
 		return nil, nil
 	}
+	if isTUG10VersionTwo(tx) {
+		switch tx.Status {
+		case "DRAFT":
+			if tx.SigInspectorURL == nil {
+				return tasksForStage(tx, "inspector"), nil
+			}
+			if tx.SigWarehouseHeadURL == nil {
+				return tasksForStage(tx, "warehouse_head"), nil
+			}
+		case "VERIFIED":
+			if tx.SigApprovalURL == nil {
+				return tasksForStage(tx, "approval"), nil
+			}
+		}
+		return nil, nil
+	}
 	if isTUG8VersionTwo(tx) {
 		if tx.Status != "DRAFT" && tx.Status != "NEEDS_CORRECTION" {
 			return nil, nil
@@ -474,7 +490,7 @@ func tasksForStage(tx *model.Transaction, stage string) []notificationTask {
 	switch stage {
 	case "warehouse_head":
 		task.roleKey, task.positionType = "pic_gudang", "PIC_GUDANG"
-		if isTUG34VersionTwo(tx) {
+		if isTUG34VersionTwo(tx) || isTUG10VersionTwo(tx) {
 			task.warehouseID = tx.TargetWarehouseID
 			task.signerName = "sofyan.hartopo"
 		} else if isTUG8VersionTwo(tx) {
@@ -487,14 +503,17 @@ func tasksForStage(tx *model.Transaction, stage string) []notificationTask {
 		task.roleKey, task.positionType = "pemeriksa", "PEMERIKSA"
 		if isTUG8VersionTwo(tx) || isTUG9VersionTwo(tx) {
 			task.warehouseID = tx.SourceWarehouseID
-		} else if tx.DocType == "TUG3_4_PENERIMAAN" {
+		} else if tx.DocType == "TUG3_4_PENERIMAAN" || isTUG10VersionTwo(tx) {
 			task.warehouseID = tx.TargetWarehouseID
+			if isTUG10VersionTwo(tx) && tx.InspectorName != nil {
+				task.signerName = strings.TrimSpace(*tx.InspectorName)
+			}
 		} else {
 			task.warehouseID = tx.SourceWarehouseID
 		}
 	case "approval":
 		task.roleKey, task.positionType = "manager", "MANAGER"
-		if isTUG8VersionTwo(tx) {
+		if isTUG8VersionTwo(tx) || isTUG10VersionTwo(tx) {
 			task.warehouseID = tx.TargetWarehouseID
 		} else if tx.DocType == "TUG3_4_PENERIMAAN" {
 			task.warehouseID = tx.TargetWarehouseID
@@ -541,11 +560,11 @@ func (h *NotificationHandler) notificationRecipients(tx *model.Transaction, task
 		return recipients, nil
 	}
 	if task.roleKey == "" || task.warehouseID == nil {
-		if task.roleKey == "" || isTUG8VersionTwo(tx) || isTUG34VersionTwo(tx) {
+		if task.roleKey == "" || isTUG8VersionTwo(tx) || isTUG34VersionTwo(tx) || isTUG10VersionTwo(tx) {
 			return nil, nil
 		}
 	}
-	if !isTUG8VersionTwo(tx) && !isTUG34VersionTwo(tx) {
+	if !isTUG8VersionTwo(tx) && !isTUG34VersionTwo(tx) && !isTUG10VersionTwo(tx) {
 		return h.genericNotificationRecipients(tx, task)
 	}
 
@@ -558,6 +577,12 @@ func (h *NotificationHandler) notificationRecipients(tx *model.Transaction, task
 }
 
 func versionTwoSignerRecipientQuery(tx *model.Transaction, task notificationTask) (string, []interface{}) {
+	officerPositionFilter := "officer.position_type = ?"
+	args := []interface{}{task.roleKey, *task.warehouseID, *task.warehouseID, task.positionType}
+	if task.roleKey == "manager" && isTUG10VersionTwo(tx) {
+		officerPositionFilter = "officer.position_type IN ('MANAGER', 'MANAGER_UNIT')"
+		args = []interface{}{task.roleKey, *task.warehouseID, *task.warehouseID}
+	}
 	query := `
 		SELECT DISTINCT account.id
 		FROM public.users AS account
@@ -570,10 +595,9 @@ func versionTwoSignerRecipientQuery(tx *model.Transaction, task notificationTask
 		          SELECT 1 FROM public.warehouse_officers AS officer
 		          WHERE officer.user_id = account.id
 		            AND officer.warehouse_id = ?
-		            AND officer.position_type = ?
+		            AND ` + officerPositionFilter + `
 		            AND officer.is_active
 		      )`
-	args := []interface{}{task.roleKey, *task.warehouseID, *task.warehouseID, task.positionType}
 	if task.roleKey != "manager" {
 		query += `
 		      OR EXISTS (
@@ -586,7 +610,12 @@ func versionTwoSignerRecipientQuery(tx *model.Transaction, task notificationTask
 	}
 	query += `
 		  )`
-	if task.signerName != "" {
+	if isTUG10VersionTwo(tx) && task.stage == "inspector" && task.signerName != "" {
+		query += `
+		  AND lower(btrim(COALESCE(NULLIF(account.full_name, ''), account.username)))
+		      = lower(btrim(?))`
+		args = append(args, task.signerName)
+	} else if task.signerName != "" {
 		query += " AND lower(btrim(account.username)) = lower(btrim(?))"
 		args = append(args, task.signerName)
 	}

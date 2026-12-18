@@ -2,7 +2,6 @@ package handler
 
 import (
 	"bytes"
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -12,25 +11,74 @@ import (
 	"letsgo-backend-go/pkg/utils"
 )
 
-func TestTUG34SignatureVerificationStagesExcludeRecipient(t *testing.T) {
+func TestSignatureVerificationStagesMatchEachWorkflow(t *testing.T) {
 	version := int16(2)
-	tx := &model.Transaction{
-		DocType:             "TUG3_4_PENERIMAAN",
-		Tug9WorkflowVersion: &version,
+	tests := []struct {
+		name string
+		tx   model.Transaction
+		want []string
+	}{
+		{
+			name: "TUG34 v2",
+			tx: model.Transaction{
+				DocType:             "TUG3_4_PENERIMAAN",
+				Tug9WorkflowVersion: &version,
+			},
+			want: []string{"warehouse_head", "inspector", "approval"},
+		},
+		{
+			name: "TUG34 legacy",
+			tx:   model.Transaction{DocType: "TUG3_4_PENERIMAAN"},
+			want: []string{"inspector", "recipient", "verification", "approval"},
+		},
+		{
+			name: "TUG8 v2",
+			tx: model.Transaction{
+				DocType:             "TUG8_MUTASI_KELUAR",
+				Tug8WorkflowVersion: &version,
+			},
+			want: []string{"warehouse_head", "inspector", "recipient", "approval"},
+		},
+		{
+			name: "TUG8 legacy",
+			tx:   model.Transaction{DocType: "TUG8_MUTASI_KELUAR"},
+			want: []string{"inspector", "recipient", "verification", "approval"},
+		},
+		{
+			name: "TUG9 v2",
+			tx: model.Transaction{
+				DocType:             "TUG9_PEMAKAIAN",
+				Tug9WorkflowVersion: &version,
+			},
+			want: []string{"warehouse_head", "inspector", "recipient", "approval"},
+		},
+		{
+			name: "TUG9 legacy",
+			tx:   model.Transaction{DocType: "TUG9_PEMAKAIAN"},
+			want: []string{"inspector", "recipient", "verification", "approval"},
+		},
+		{
+			name: "TUG10",
+			tx:   model.Transaction{DocType: "TUG10_RETURN"},
+			want: []string{"inspector", "recipient", "verification", "approval"},
+		},
+		{
+			name: "TUG10 three-signer version",
+			tx: model.Transaction{
+				DocType:              "TUG10_RETURN",
+				Tug10WorkflowVersion: &version,
+			},
+			want: []string{"inspector", "warehouse_head", "approval"},
+		},
 	}
-	want := []string{"warehouse_head", "inspector", "approval"}
-
-	if got := strings.Join(tug9SignatureVerificationStages(tx), ","); got != strings.Join(want, ",") {
-		t.Fatalf("TUG-3/4 verification stages = %q; want %q", got, strings.Join(want, ","))
-	}
-}
-
-func TestOtherWorkflowVerificationStagesKeepRecipient(t *testing.T) {
-	tx := &model.Transaction{DocType: "TUG9_PEMAKAIAN"}
-	want := []string{"warehouse_head", "inspector", "recipient", "approval"}
-
-	if got := strings.Join(tug9SignatureVerificationStages(tx), ","); got != strings.Join(want, ",") {
-		t.Fatalf("other workflow verification stages = %q; want %q", got, strings.Join(want, ","))
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := strings.Join(signatureVerificationStages(&test.tx), ",")
+			want := strings.Join(test.want, ",")
+			if got != want {
+				t.Fatalf("signature verification stages = %q; want %q", got, want)
+			}
+		})
 	}
 }
 
@@ -239,6 +287,19 @@ func TestMissingPublicationSignatures(t *testing.T) {
 			wantMissing: []string{"Pemeriksa", "Penerima", "Verifikasi", "Approval"},
 		},
 		{
+			name:        "TUG10 requires QR-backed verification signature stage",
+			transaction: model.Transaction{DocType: "TUG10_RETURN"},
+			wantMissing: []string{"Pemeriksa", "Penerima", "Verifikasi", "Approval"},
+		},
+		{
+			name: "TUG10 three-signer workflow requires inspector, warehouse head, and manager",
+			transaction: model.Transaction{
+				DocType:              "TUG10_RETURN",
+				Tug10WorkflowVersion: func() *int16 { version := int16(2); return &version }(),
+			},
+			wantMissing: []string{"Pemeriksa", "Kepala Gudang", "Approval"},
+		},
+		{
 			name: "TUG9 version two requires its four ordered signers",
 			transaction: model.Transaction{
 				DocType:             "TUG9_PEMAKAIAN",
@@ -294,6 +355,26 @@ func TestMissingPublicationSignatures(t *testing.T) {
 				SigApprovalURL:      stringPointer("signature://approval"),
 			},
 		},
+		{
+			name: "complete TUG10 has no missing signatures",
+			transaction: model.Transaction{
+				DocType:            "TUG10_RETURN",
+				SigInspectorURL:    stringPointer("signature://inspector"),
+				SigRecipientURL:    stringPointer("signature://recipient"),
+				SigVerificationURL: stringPointer("signature://verification"),
+				SigApprovalURL:     stringPointer("signature://approval"),
+			},
+		},
+		{
+			name: "complete TUG10 three-signer workflow",
+			transaction: model.Transaction{
+				DocType:              "TUG10_RETURN",
+				Tug10WorkflowVersion: func() *int16 { version := int16(2); return &version }(),
+				SigInspectorURL:      stringPointer("signature://inspector"),
+				SigWarehouseHeadURL:  stringPointer("signature://warehouse"),
+				SigApprovalURL:       stringPointer("signature://approval"),
+			},
+		},
 	}
 
 	for _, test := range tests {
@@ -303,6 +384,29 @@ func TestMissingPublicationSignatures(t *testing.T) {
 				t.Fatalf("missing signatures = %v; want %v", got, test.wantMissing)
 			}
 		})
+	}
+}
+
+func TestGenerateSignatureVerificationQRCreatesUniqueTokens(t *testing.T) {
+	t.Setenv("PUBLIC_VERIFICATION_BASE_URL", "https://verify.example.test")
+
+	_, firstQR, err := generateSignatureVerificationQR()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reused := tug9SignatureVerification{
+		Stage:  "committee_member_1",
+		Token:  "source-document-token",
+		QRCode: firstQR,
+	}
+	if err := renewSignatureVerificationQR(&reused); err != nil {
+		t.Fatal(err)
+	}
+	if reused.Token == "source-document-token" {
+		t.Fatal("two signatures received the same verification token")
+	}
+	if bytes.Equal(firstQR, reused.QRCode) {
+		t.Fatal("two signatures received the same verification QR")
 	}
 }
 
@@ -535,20 +639,44 @@ func TestRenderTUG4TransactionPdf(t *testing.T) {
 		})
 	}
 
-	documentQRCode, err := documentverification.GenerateQRCode("https://verify.example.test/verify/tug4-document-token")
+	handler := &TransactionHandler{}
+	pdfBytes, err := handler.renderTransactionPdf(nil, tx, signers)
 	if err != nil {
-		t.Fatalf("GenerateQRCode(TUG-4): %v", err)
-	}
-	pdfBytes, err := renderTUG4TransactionPdf(context.Background(), tx, docNumber, signers, documentQRCode)
-	if err != nil {
-		t.Fatalf("renderTUG4TransactionPdf gagal: %v", err)
+		t.Fatalf("renderTransactionPdf TUG-4 gagal: %v", err)
 	}
 	if len(pdfBytes) == 0 {
 		t.Fatalf("hasil PDF TUG-4 kosong")
 	}
-	minimumImageCount := len(signers) + 1
-	if imageCount := bytes.Count(pdfBytes, []byte("/Subtype/Image")); imageCount < minimumImageCount {
-		t.Fatalf("PDF TUG-4 tidak menyertakan QR dokumen dan %d QR tanda tangan: hanya %d dari minimal %d gambar",
-			len(signers), imageCount, minimumImageCount)
+	pdfWithoutSigners, err := handler.renderTransactionPdf(nil, tx, nil)
+	if err != nil {
+		t.Fatalf("renderTransactionPdf TUG-4 tanpa QR signer gagal: %v", err)
+	}
+	if got, want := bytes.Count(pdfBytes, []byte("/Subtype/Image"))-
+		bytes.Count(pdfWithoutSigners, []byte("/Subtype/Image")), len(signers); got < want {
+		t.Fatalf("PDF TUG-4 menyematkan hanya %d gambar tambahan; ingin QR untuk tiap tanda tangan (%d)", got, want)
+	}
+}
+
+func TestRenderTUG10PdfEmbedsOneQRPerSignature(t *testing.T) {
+	t.Setenv("PUBLIC_VERIFICATION_BASE_URL", "https://verify.example.test")
+	version := int16(2)
+	transaction := &model.Transaction{DocType: "TUG10_RETURN", Tug10WorkflowVersion: &version}
+	signers := make([]tug9SignatureVerification, 0, 3)
+	for _, stage := range signatureVerificationStages(transaction) {
+		token, qrCode, err := generateSignatureVerificationQR()
+		if err != nil {
+			t.Fatal(err)
+		}
+		signers = append(signers, tug9SignatureVerification{
+			Stage: stage, Name: stage, Token: token, QRCode: qrCode,
+		})
+	}
+
+	output, err := (&TransactionHandler{}).renderTransactionPdf(nil, transaction, signers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count := bytes.Count(output, []byte("/Subtype /Image")); count != len(signers) {
+		t.Fatalf("TUG-10 PDF menyematkan %d QR; ingin satu untuk tiap tanda tangan (%d)", count, len(signers))
 	}
 }

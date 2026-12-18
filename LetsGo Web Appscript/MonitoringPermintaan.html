@@ -1,0 +1,287 @@
+<script>
+// ==========================================
+// 4. MENU PERMINTAAN (TUG5)
+// ==========================================
+let currentPermintaanData = [];
+let sortDirection = {};
+
+// Variabel global untuk mengingat grup mana saja yang sedang terbuka (Keep Expanded)
+window.OPENED_TUG_GROUPS = window.OPENED_TUG_GROUPS || {};
+
+function initPermintaan() {
+  document.getElementById('filter-tgl-awal').value = "";
+  document.getElementById('filter-tgl-akhir').value = "";
+  document.getElementById('search-box').value = "";
+  loadPermintaanData(true);
+}
+
+function loadPermintaanData(isInitial = false) {
+  const t1 = isInitial ? "" : document.getElementById('filter-tgl-awal').value;
+  const t2 = isInitial ? "" : document.getElementById('filter-tgl-akhir').value;
+
+  showLoading(true);
+  google.script.run.withSuccessHandler(data => {
+    showLoading(false);
+    if (!data || data.error) {
+      console.error("Error:", data ? data.error : "Data null");
+      renderPermintaanTable([]);
+      return;
+    }
+    currentPermintaanData = data;
+    renderPermintaanTable(data);
+  }).getPermintaan(t1, t2);
+}
+
+// Fungsi pembantu untuk memformat tanggal dd mmmm yyyy (Indonesia) dari format dd/MM/yyyy
+function formatTanggalIndo(dateStr) {
+  if (!dateStr) return "-";
+  const parts = dateStr.split('/');
+  if (parts.length !== 3) return dateStr;
+  
+  const bulanIndo = [
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+  ];
+  
+  const tgl = parseInt(parts[0], 10);
+  const bln = parseInt(parts[1], 10) - 1;
+  const thn = parts[2];
+  
+  return `${tgl} ${bulanIndo[bln]} ${thn}`;
+}
+
+function renderPermintaanTable(data) {
+  const tbody = document.getElementById('table-body');
+  const tfoot = document.getElementById('table-foot');
+  const thead = document.getElementById('table-head');
+  const msg = document.getElementById('no-data-msg');
+  
+  if (!tbody) return;
+  tbody.innerHTML = "";
+  if (tfoot) tfoot.innerHTML = "";
+  
+  if (thead) thead.innerHTML = "";
+
+  if (!data || data.length === 0) {
+    msg.classList.remove('d-none');
+    return;
+  }
+  msg.classList.add('d-none');
+
+  // --- PROSES PENGELOMPOKAN BERDASARKAN NOTUG5 ---
+  const groupedData = data.reduce((acc, item) => {
+    const key = item.noTUG5 || "TANPA-NOMOR";
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(item);
+    return acc;
+  }, {});
+
+  let totalJumlahKeseluruhan = 0;
+  let totalRpKeseluruhan = 0;
+
+  for (const noTUG5 in groupedData) {
+    const items = groupedData[noTUG5];
+    const firstItem = items[0];
+    
+    let totalJumlahGrup = 0;
+    let totalRpGrup = 0;
+    items.forEach(it => {
+      totalJumlahGrup += it.jumlah;
+      totalRpGrup += it.totalRp;
+      totalJumlahKeseluruhan += it.jumlah;
+      totalRpKeseluruhan += it.totalRp;
+    });
+
+    // Ambil tahun dari tanggal untuk format No TUG5 (Contoh data tgl: "24/05/2026")
+    const tahunTUG = firstItem.tanggal ? firstItem.tanggal.split('/')[2] : new Date().getFullYear();
+    const tglFormatted = formatTanggalIndo(firstItem.tanggal);
+
+    // FORMAT LENGKAP HARAPAN USER
+    const formatNoTUG5Lengkap = `${noTUG5}/TUG-5/UP.KAL2/PLNND/${tahunTUG}`;
+
+    const groupUniqueId = 'tug-' + btoa(noTUG5).replace(/=/g, "");
+    const isExpanded = window.OPENED_TUG_GROUPS[groupUniqueId] === true;
+    const displayClass = isExpanded ? "" : "d-none";
+    const iconClass = isExpanded ? "fa-chevron-down" : "fa-chevron-right";
+
+    // Menerapkan format lengkap ke link text
+    const linkNoTUG = firstItem.pdf 
+      ? `<a href="${firstItem.pdf}" target="_blank" onclick="event.stopPropagation();" class="text-decoration-none fw-bold text-primary" style="font-size: 14px;"><i class="fas fa-external-link-alt me-1"></i>${formatNoTUG5Lengkap}</a>`
+      : `<span class="fw-bold text-dark" style="font-size: 14px;">${formatNoTUG5Lengkap}</span>`;
+
+    // --- 1. BARIS HEADER GRUP (2 KOLOM BESAR) ---
+    const trHeader = document.createElement('tr');
+    trHeader.className = "group-header table-light border-bottom border-2";
+    trHeader.style.cursor = "pointer";
+    trHeader.onclick = () => toggleTUGGroup(groupUniqueId);
+    
+    trHeader.innerHTML = `
+      <td colspan="4" class="p-3 align-top border-end" style="width: 50%;">
+        <div class="d-flex align-items-start">
+          <i class="fas ${iconClass} text-secondary me-3 mt-1" id="icon-${groupUniqueId}"></i>
+          <div>
+            <div class="mb-1">${linkNoTUG}</div>
+            <div class="text-muted small mb-1"><i class="far fa-calendar-alt me-1"></i> ${tglFormatted}</div>
+            <div class="fw-bold text-secondary small"><i class="fas fa-warehouse me-1"></i> ${firstItem.gudang || '-'}</div>
+          </div>
+        </div>
+      </td>
+      <td colspan="4" class="p-3 align-top" style="width: 50%;">
+        <div class="d-flex justify-content-between h-100">
+          <div>
+            <span class="badge bg-info text-dark mb-1">${firstItem.unit || '-'}</span>
+            <div class="fw-bold text-dark small text-truncate mb-1" style="max-width: 400px;">${firstItem.pekerjaan || '-'}</div>
+            <div class="text-muted small">${firstItem.nama || '-'} (${firstItem.noHP || '-'})</div>
+          </div>
+          <div class="text-end align-self-center">
+            <small class="text-muted d-block" style="font-size: 10px;">TOTAL GRUP (${items.length} ITEM)</small>
+            <span class="fw-bold text-success" style="font-size: 15px;">Rp ${totalRpGrup.toLocaleString('id-ID')}</span>
+          </div>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(trHeader);
+
+    // --- 2. BARIS KOLOM HEADER SUB-ITEM ---
+    const trSubHead = document.createElement('tr');
+    trSubHead.className = `${groupUniqueId} ${displayClass} table-dark small fw-bold text-uppercase`;
+    trSubHead.innerHTML = `
+      <td style="width: 50px;" class="text-center">#</td>
+      <td style="min-width: 250px;">Nama Barang</td>
+      <td class="text-center">No Item</td>
+      <td class="text-center">Satuan</td>
+      <td class="text-center">Jumlah</td>
+      <td>Keterangan</td>
+      <td class="text-end">Harga Barang</td>
+      <td class="text-end">Total Rupiah</td>
+    `;
+    tbody.appendChild(trSubHead);
+
+    // --- 3. BARIS DETAIL DATA BARANG ---
+    items.forEach((item, idx) => {
+      const trItem = document.createElement('tr');
+      trItem.className = `${groupUniqueId} ${displayClass} bg-white border-bottom`;
+      trItem.innerHTML = `
+        <td class="text-center text-muted small">${idx + 1}</td>
+        <td class="fw-bold small text-secondary">${item.namaBarang}</td>
+        <td class="text-center small">${item.noItem}</td>
+        <td class="text-center small">${item.satuan}</td>
+        <td class="text-center small fw-bold text-primary">${item.jumlah.toLocaleString('id-ID')}</td>
+        <td class="small text-muted" style="max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${item.keterangan || ''}">
+          ${item.keterangan || '-'}
+        </td>
+        <td class="text-end small">Rp ${item.hargaBarang.toLocaleString('id-ID')}</td>
+        <td class="text-end small fw-bold text-dark">Rp ${item.totalRp.toLocaleString('id-ID')}</td>
+      `;
+      tbody.appendChild(trItem);
+    });
+  }
+
+  if (tfoot) {
+    tfoot.innerHTML = `
+      <tr class="table-dark">
+        <td colspan="4" class="text-end fw-bold">TOTAL KESELURUHAN</td>
+        <td class="text-center fw-bold">${totalJumlahKeseluruhan.toLocaleString('id-ID')}</td>
+        <td colspan="2"></td>
+        <td class="text-end fw-bold">Rp ${totalRpKeseluruhan.toLocaleString('id-ID')}</td>
+      </tr>
+    `;
+  }
+}
+
+// Fungsi Handler untuk Aksi Buka Tutup Accordion Grup
+function toggleTUGGroup(groupUniqueId) {
+  const rows = document.getElementsByClassName(groupUniqueId);
+  const icon = document.getElementById('icon-' + groupUniqueId);
+  
+  let isNowVisible = false;
+  
+  for (let i = 0; i < rows.length; i++) {
+    rows[i].classList.toggle('d-none');
+    if (i === 0) {
+      isNowVisible = !rows[i].classList.contains('d-none');
+    }
+  }
+
+  // Ganti icon chevron dinamis
+  if (icon) {
+    if (isNowVisible) {
+      icon.classList.remove('fa-chevron-right');
+      icon.classList.add('fa-chevron-down');
+    } else {
+      icon.classList.remove('fa-chevron-down');
+      icon.classList.add('fa-chevron-right');
+    }
+  }
+
+  // Simpan status ke variabel global agar tidak tertutup saat render ulang data
+  window.OPENED_TUG_GROUPS[groupUniqueId] = isNowVisible;
+}
+
+function searchTable() {
+  const keyword = document.getElementById('search-box').value.toLowerCase().trim();
+  
+  // 1. Jalankan filter data bawaan milik boss
+  const filtered = currentPermintaanData.filter(item => {
+    return Object.values(item).some(val => String(val).toLowerCase().includes(keyword));
+  });
+
+  // 2. Jika user sedang mengetik sesuatu (keyword tidak kosong)
+  if (keyword !== "") {
+    // Kosongkan dulu status memori lama khusus saat pencarian aktif
+    window.OPENED_TUG_GROUPS = {};
+    
+    // Ambil semua noTUG5 yang lolos filter, lalu set statusnya jadi TRUE (Otomatis Buka)
+    filtered.forEach(item => {
+      if (item.noTUG5) {
+        const groupUniqueId = 'tug-' + btoa(item.noTUG5).replace(/=/g, "");
+        window.OPENED_TUG_GROUPS[groupUniqueId] = true;
+      }
+    });
+  } else {
+    // Jika kotak pencarian dihapus/kosong, reset semua grup menjadi tertutup kembali
+    window.OPENED_TUG_GROUPS = {};
+  }
+
+  // 3. Render ulang tabel dengan data hasil filter + kondisi grup otomatis terbuka
+  renderPermintaanTable(filtered);
+}
+
+function exportPermintaanExcel() {
+  if (!currentPermintaanData || currentPermintaanData.length === 0) {
+    return Swal.fire('Data Kosong', 'Sedang mengecek Data!', 'warning');
+  }
+
+  Swal.fire({ title: 'Menyiapkan File...', didOpen: () => { Swal.showLoading() } });
+
+  setTimeout(() => {
+    try {
+      const dataToExport = currentPermintaanData.map(item => ({
+        "NO TUG5": item.noTUG5,
+        "GUDANG": item.gudang,
+        "NAMA PEMINTA": item.nama,
+        "TANGGAL": item.tanggal,
+        "UNIT": item.unit,
+        "PEKERJAAN": item.pekerjaan,
+        "NAMA BARANG": item.namaBarang,
+        "NO ITEM": item.noItem,
+        "SATUAN": item.satuan,
+        "JUMLAH": item.jumlah,
+        "KETERANGAN": item.keterangan,
+        "HARGA SATUAN": item.hargaBarang,
+        "TOTAL RUPIAH": item.totalRp
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(dataToExport);
+      ws['!cols'] = Object.keys(dataToExport[0]).map(key => ({ 
+        width: Math.min(50, Math.max(key.length, ...dataToExport.map(r => r[key]?.toString().length || 0))) 
+      }));
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Permintaan TUG5");
+      XLSX.writeFile(wb, `TUG5_Export_${new Date().getTime()}.xlsx`);
+      Swal.fire({ icon: 'success', title: 'Export Berhasil', timer: 2000 });
+    } catch (e) { Swal.fire('Error', e.message, 'error'); }
+  }, 500);
+}
+</script>

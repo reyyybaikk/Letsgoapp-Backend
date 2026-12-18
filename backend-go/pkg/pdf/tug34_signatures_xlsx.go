@@ -17,38 +17,6 @@ type TUG34DigitalSigner struct {
 	VerificationQRCode []byte
 }
 
-func addTUG34DocumentQRCode(
-	workbook *excelize.File,
-	sheet string,
-	anchor string,
-	qrCode []byte,
-	sizePixels int,
-) error {
-	if len(qrCode) == 0 {
-		return nil
-	}
-	if _, format, err := image.DecodeConfig(bytes.NewReader(qrCode)); err != nil || format != "png" {
-		if err != nil {
-			return fmt.Errorf("QR verifikasi dokumen TUG-3/4 tidak valid: %w", err)
-		}
-		return fmt.Errorf("QR verifikasi dokumen TUG-3/4 harus PNG")
-	}
-	if err := workbook.AddPictureFromBytes(sheet, anchor, &excelize.Picture{
-		Extension: ".png",
-		File:      qrCode,
-		Format: &excelize.GraphicOptions{
-			AltText:         "QR verifikasi dokumen",
-			ScaleX:          float64(sizePixels) / 256,
-			ScaleY:          float64(sizePixels) / 256,
-			Positioning:     "oneCell",
-			LockAspectRatio: true,
-		},
-	}); err != nil {
-		return fmt.Errorf("gagal menempatkan QR verifikasi dokumen TUG-3/4: %w", err)
-	}
-	return nil
-}
-
 func addTUG34DigitalSignaturePanel(
 	workbook *excelize.File,
 	sheet string,

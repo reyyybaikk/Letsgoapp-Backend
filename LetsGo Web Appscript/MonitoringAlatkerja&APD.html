@@ -1,0 +1,288 @@
+<script>
+// ==========================================
+// MONITORING ALAT KERJA & APD TIM PETUGAS
+// ==========================================
+let rawAlatKerjaMaster = null; // Menyimpan raw data gabungan dari server
+
+function initAlatKerjaAPD() {
+  const wrapper = document.getElementById('alk-monitoring-wrapper');
+  if(wrapper) wrapper.classList.add('d-none');
+  
+  // Tampilkan loading screen global bawaan web boss
+  showLoading(true);
+  
+  // Tarik semua data mentah sekaligus dari server (Hanya 1x call, jaminan super cepat)
+  google.script.run.withSuccessHandler(response => {
+    showLoading(false);
+    if (!response || response.error) {
+      Swal.fire('Gagal Memuat Data', response.error || 'Terjadi kesalahan sistem', 'error');
+      return;
+    }
+    
+    // Simpan ke variabel global client-side
+    rawAlatKerjaMaster = response;
+    
+    // Isi Dropdown Unit Kerja
+    populateUnitDropdown(response.unitList);
+  }).getAlatKerjaAPDDataMaster();
+}
+
+function populateUnitDropdown(units) {
+  const selectUnit = document.getElementById('alk-select-unit');
+  selectUnit.innerHTML = '<option value="">-- Pilih Unit Kerja --</option>';
+  units.forEach(u => {
+    if(u) selectUnit.innerHTML += `<option value="${u}">${u}</option>`;
+  });
+  
+  // Set default tim dropdown
+  const selectTim = document.getElementById('alk-select-tim');
+  selectTim.innerHTML = '<option value="">-- Pilih Unit Dahulu --</option>';
+  selectTim.disabled = true;
+}
+
+function onUnitChanged() {
+  const selectUnit = document.getElementById('alk-select-unit').value;
+  const selectTim = document.getElementById('alk-select-tim');
+  const wrapper = document.getElementById('alk-monitoring-wrapper');
+  
+  wrapper.classList.add('d-none');
+  selectTim.innerHTML = '<option value="">-- Pilih Tim / Armada --</option>';
+  
+  if (!selectUnit) {
+    selectTim.disabled = true;
+    return;
+  }
+  
+  // Ambil data tim yang termasuk di dalam Unit terpilih dari master data kontrak
+  // Di-filter kilat langsung di client-side!
+  const filteredTim = rawAlatKerjaMaster.kontrakRows
+    .filter(row => row.unit === selectUnit && row.tim)
+    .map(row => row.tim);
+    
+  // Hilangkan duplikasi nama Tim
+  const uniqueTim = [...new Set(filteredTim)];
+  
+  if(uniqueTim.length === 0) {
+    selectTim.innerHTML = '<option value="">Tidak ada tim terikat di unit ini</option>';
+    selectTim.disabled = true;
+    return;
+  }
+  
+  uniqueTim.forEach(t => {
+    selectTim.innerHTML += `<option value="${t}">${t}</option>`;
+  });
+  selectTim.disabled = false;
+}
+
+function onTimChanged() {
+  const unitVal = document.getElementById('alk-select-unit').value;
+  const timVal = document.getElementById('alk-select-tim').value;
+  const wrapper = document.getElementById('alk-monitoring-wrapper');
+  
+  if (!unitVal || !timVal) {
+    wrapper.classList.add('d-none');
+    return;
+  }
+  
+  document.getElementById('alk-loading-state').classList.remove('d-none');
+  
+  // Set Judul & Subjudul Utama
+  document.getElementById('alk-title-unit').innerText = unitVal;
+  document.getElementById('alk-subtitle-tim').innerText = timVal;
+  
+  // Jalankan render tabel (Eksekusi lokal di bawah 0.5 detik karena data sudah matang)
+  setTimeout(() => {
+    processAndRenderTable(unitVal, timVal);
+    document.getElementById('alk-loading-state').classList.add('d-none');
+    wrapper.classList.remove('d-none');
+  }, 150);
+}
+
+function processAndRenderTable(selectedUnit, selectedTim) {
+  const tbodyKerja = document.getElementById('alk-tbody-kerja');
+  const tbodyK3 = document.getElementById('alk-tbody-k3');
+  
+  // Kosongkan isi tabel sebelum di-render ulang
+  tbodyKerja.innerHTML = "";
+  tbodyK3.innerHTML = "";
+  
+  // 1. Pemetaan Nama Tim ke Nama Header Kolom Kuota di Kontrak Distribusi
+  const headersKontrakAvailable = [
+    "R4 - OPDIST ULP", "R4 - OPDIST KP", "R2 - OPDIST ULP - URC", 
+    "R2 - OPDIST UTAMA KP", "R2 - OPDIST PENDUKUNG KP", 
+    "R2 Inspeksi Tier 1 & 2", "R4 - ROW - Rabas", "R4 - ROW - Penebangan Pohon", 
+    "R4 - Pemeliharaan", "Skylift"
+  ];
+  
+  let kriteriaKolom = headersKontrakAvailable.find(h => selectedTim.includes(h)) || "";
+  if (!kriteriaKolom) {
+    kriteriaKolom = headersKontrakAvailable.find(h => selectedTim.toLowerCase().includes(h.toLowerCase())) || "R4 - OPDIST ULP";
+  }
+
+  // 2. Saring baris data Kontrak Distribusi yang nilai kuotanya > 0 pada kolom kriteria terpilih
+  const filteredKontrak = rawAlatKerjaMaster.kontrakRows.filter(row => {
+    let valKriteria = parseFloat(row[kriteriaKolom]) || 0;
+    return valKriteria > 0;
+  });
+  
+  let idxKerja = 1;
+  let idxK3 = 1;
+  
+  filteredKontrak.forEach(itemKontrak => {
+    const itemNo = String(itemKontrak.noItem || "").trim();
+    const namaBarang = String(itemKontrak.namaBarang || "-").trim();
+    const satuan = itemKontrak.satuan || "Pcs";
+    const volKontrak = parseFloat(itemKontrak[kriteriaKolom]) || 0;
+    
+    // Logika Kategori murni dari kolom Kategori di Sheet
+    let kategoriAsli = String(itemKontrak.kategori || "").toLowerCase().trim();
+    let isK3 = kategoriAsli.includes("k3") || kategoriAsli.includes("apd");
+    
+    // 3. TARIK HISTORY REALISASI LOGISTIK (VERSI V3 - DIKUNCI UNIT & TIM)
+    const matchedLogistik = rawAlatKerjaMaster.logistikRows.filter(row => {
+      const matchUnit = String(row.unit || "").trim().toLowerCase() === selectedUnit.toLowerCase();
+      
+      const logTim = String(row.timArmada || "").trim().toLowerCase();
+      const selTim = selectedTim.toLowerCase();
+      const matchTim = logTim.includes(selTim) || selTim.includes(logTim);
+      
+      let matchItem = false;
+      if (itemNo !== "") {
+        matchItem = String(row.noItem || "").trim() === itemNo;
+      } else {
+        matchItem = String(row.namaBarang || "").trim().toLowerCase() === namaBarang.toLowerCase();
+      }
+      
+      return matchUnit && matchTim && matchItem;
+    });
+    
+    // Akumulasi data logistik penyerahan setelah dikunci ketat
+    let realisasiTotal = 0;
+    let arrTanggalStr = [];
+    let arrKeterangan = [];
+    let arrPenerima = [];
+    let arrFoto = [];
+    let arrPdf = [];
+    
+    matchedLogistik.forEach(log => {
+      realisasiTotal += parseFloat(log.jumlah) || 0;
+      if(log.tanggalRaw) arrTanggalStr.push(formatTanggalIndonesia(log.tanggalRaw));
+      if(log.keterangan) arrKeterangan.push(log.keterangan);
+      if(log.penerima) arrPenerima.push(log.penerima);
+      if(log.fotoBarang) arrFoto.push(log.fotoBarang);
+      if(log.pdfBukti) arrPdf.push(log.pdfBukti);
+    });
+    
+    // PERBAIKAN STRUKTUR: Menggabungkan tanggal dengan pembungkus span khusus agar vertikalnya aman
+    const renderTanggal = arrTanggalStr.length > 0 ? `<div class="alk-date-container">${arrTanggalStr.join("</div><div class='alk-date-container'>")}</div>` : "-";
+    const renderKeterangan = arrKeterangan.length > 0 ? [...new Set(arrKeterangan)].join("<br/>") : "-";
+    const renderPenerima = arrPenerima.length > 0 ? [...new Set(arrPenerima)].join("<br/>") : "-";
+    
+    // 4. Hitung Waktu / Tanggal Lifetime
+    let renderLifetime = "-";
+    let isExpired = false; 
+    const lifetimeBulan = parseFloat(itemKontrak.lifetimeBulan) || 0;
+    
+    if (lifetimeBulan > 0 && matchedLogistik.length > 0 && matchedLogistik[0].tanggalRaw) {
+      let expiryDate = new Date(matchedLogistik[0].tanggalRaw);
+      if (!isNaN(expiryDate.getTime())) {
+        // Tambah umur bulan ke tanggal penyerahan
+        expiryDate.setDate(expiryDate.getDate() + Math.round(lifetimeBulan * 30.43));
+        renderLifetime = formatTanggalIndonesia(expiryDate);
+        
+        // Ambil tanggal hari ini (set jam ke 00:00 agar murni bandingkan tanggal)
+        let today = new Date();
+        today.setHours(0, 0, 0, 0);
+        
+        let compareExpiry = new Date(expiryDate);
+        compareExpiry.setHours(0, 0, 0, 0);
+        
+        // Jika Tanggal Lifetime kurang dari atau sama dengan hari ini -> Set Expired
+        if (compareExpiry <= today) {
+          isExpired = true;
+        }
+      }
+    }
+    
+    // 5. Konversi url media ke Icon Kamera & PDF
+    let renderFotoIcon = "-";
+    if (arrFoto.length > 0 && arrFoto[0]) {
+      renderFotoIcon = `<a href="${arrFoto[0]}" target="_blank" class="text-primary icon-action-btn" title="Lihat Foto"><i class="fas fa-camera"></i></a>`;
+    }
+    
+    let renderPdfIcon = "-";
+    if (arrPdf.length > 0 && arrPdf[0]) {
+      renderPdfIcon = `<a href="${arrPdf[0]}" target="_blank" class="text-danger icon-action-btn" title="Lihat PDF Bukti"><i class="fas fa-file-pdf"></i></a>`;
+    }
+    
+    // 6. Susun elemen HTML Baris Tabel (Perbaikan pada sel Tanggal Penyerahan)
+    const htmlRow = `
+      <td class="text-center align-middle fw-bold">${isK3 ? idxK3 : idxKerja}</td>
+      <td class="align-middle fw-bold">${namaBarang} <br><small class="text-monospace" style="font-size:10px; opacity:0.7;">${itemNo || '(Tanpa No Item)'}</small></td>
+      <td class="text-center align-middle"><span class="badge ${isExpired ? 'bg-danger' : 'bg-secondary'} p-1">${satuan}</span></td>
+      <td class="text-center align-middle fw-bold">${volKontrak.toLocaleString('id-ID')}</td>
+      <td class="text-center align-middle fw-bold ${realisasiTotal >= volKontrak ? (isExpired ? '' : 'text-success') : 'text-warning'}">${realisasiTotal.toLocaleString('id-ID')}</td>
+      <td class="text-center align-middle">${renderTanggal}</td> 
+      <td class="text-center align-middle fw-bold" style="font-size:12px;">${renderLifetime}</td>
+      <td class="align-middle" style="font-size:12px;">${renderKeterangan}</td>
+      <td class="align-middle">${renderPenerima}</td>
+      <td class="text-center align-middle">${renderFotoIcon}</td>
+      <td class="text-center align-middle">${renderPdfIcon}</td>
+    `;
+    
+    const tr = document.createElement('tr');
+    tr.innerHTML = htmlRow;
+    
+    if (isExpired) {
+      tr.style.color = "#dc3545"; 
+      tr.style.backgroundColor = "#fff5f5"; 
+      tr.classList.add("table-danger"); 
+    } else {
+      tr.classList.add("text-dark"); 
+    }
+    
+    if (isK3) {
+      tbodyK3.appendChild(tr);
+      idxK3++;
+    } else {
+      tbodyKerja.appendChild(tr);
+      idxKerja++;
+    }
+  });
+  
+  // Tampilkan total item pada badge header kategori masing-masing
+  document.getElementById('badge-count-kerja').innerText = `${idxKerja - 1} Item`;
+  document.getElementById('badge-count-k3').innerText = `${idxK3 - 1} Item`;
+  
+  if(idxKerja === 1) {
+    tbodyKerja.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-muted bg-light">Tidak ada kuota Peralatan Kerja untuk kriteria ini.</td></tr>';
+  }
+  if(idxK3 === 1) {
+    tbodyK3.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-muted bg-light">Tidak ada kuota Peralatan K3 untuk kriteria ini.</td></tr>';
+  }
+}
+
+// Helper Format Tanggal Indonesia GMT+8 (WITA) dd mmmm yyyy
+function formatTanggalIndonesia(dateInput) {
+  if (!dateInput) return "-";
+  let d = new Date(dateInput);
+  if (isNaN(d.getTime())) return dateInput;
+  
+  const bulanIndo = [
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+  ];
+  
+  let tgl = String(d.getDate()).padStart(2, '0');
+  let bln = bulanIndo[d.getMonth()];
+  let thn = d.getFullYear();
+  
+  return `${tgl} ${bln} ${thn}`;
+}
+
+function resetFilter() {
+  document.getElementById('alk-select-unit').value = "";
+  onUnitChanged();
+}
+
+</script>

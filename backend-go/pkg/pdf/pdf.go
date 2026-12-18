@@ -39,24 +39,24 @@ type Column struct {
 
 // Signature adalah satu blok tanda tangan di bagian bawah dokumen.
 type Signature struct {
-	Label     string // mis. "TTD Pemeriksa"
-	Name      string // nama penanda tangan
-	ImagePath string // path file PNG atau JPEG di disk; boleh kosong
-	Signed    bool   // true bila sudah ditandatangani
+	Label              string // mis. "TTD Pemeriksa"
+	Name               string // nama penanda tangan
+	ImagePath          string // path file PNG atau JPEG di disk; boleh kosong
+	Signed             bool   // true bila sudah ditandatangani
+	VerificationQRCode []byte
 }
 
 // Document adalah satu dokumen yang akan dirender.
 type Document struct {
-	Title              string // judul besar di tengah atas
-	Subtitle           string // baris di bawah judul (boleh kosong)
-	DocNumber          string // nomor dokumen (boleh kosong)
-	VerificationQRCode []byte
-	Meta               [][2]string // pasangan [label, nilai] yang dirender 2 kolom
-	Columns            []Column    // header tabel; bila kosong tabel tidak dirender
-	Rows               [][]string  // baris tabel; jumlah sel disesuaikan ke jumlah kolom
-	Notes              string      // paragraf catatan di bawah tabel (boleh kosong)
-	Signatures         []Signature // blok tanda tangan
-	Footer             string      // teks kecil di kaki setiap halaman (boleh kosong)
+	Title      string      // judul besar di tengah atas
+	Subtitle   string      // baris di bawah judul (boleh kosong)
+	DocNumber  string      // nomor dokumen (boleh kosong)
+	Meta       [][2]string // pasangan [label, nilai] yang dirender 2 kolom
+	Columns    []Column    // header tabel; bila kosong tabel tidak dirender
+	Rows       [][]string  // baris tabel; jumlah sel disesuaikan ke jumlah kolom
+	Notes      string      // paragraf catatan di bawah tabel (boleh kosong)
+	Signatures []Signature // blok tanda tangan
+	Footer     string      // teks kecil di kaki setiap halaman (boleh kosong)
 }
 
 // Render menghasilkan byte PDF yang valid.
@@ -75,30 +75,29 @@ func Render(doc Document) ([]byte, error) {
 
 	// --- Gambar tanda tangan (kegagalan tidak fatal) ---
 	sigImages := make([]*imgResource, len(doc.Signatures))
+	sigVerificationQRs := make([]*imgResource, len(doc.Signatures))
 	var used []*imgResource
 	for i, sig := range doc.Signatures {
-		if strings.TrimSpace(sig.ImagePath) == "" {
-			continue
+		if strings.TrimSpace(sig.ImagePath) != "" {
+			res, err := loadImage(sig.ImagePath)
+			if err != nil || res == nil {
+				continue
+			}
+			res.objNum = b.alloc()
+			res.name = fmt.Sprintf("Im%d", len(used)+1)
+			sigImages[i] = res
+			used = append(used, res)
 		}
-		res, err := loadImage(sig.ImagePath)
-		if err != nil || res == nil {
-			continue
+		if len(sig.VerificationQRCode) > 0 {
+			res, err := loadPNG(sig.VerificationQRCode)
+			if err != nil {
+				return nil, fmt.Errorf("pdf: QR verifikasi tanda tangan %q tidak valid: %w", sig.Label, err)
+			}
+			res.objNum = b.alloc()
+			res.name = fmt.Sprintf("Im%d", len(used)+1)
+			sigVerificationQRs[i] = res
+			used = append(used, res)
 		}
-		res.objNum = b.alloc()
-		res.name = fmt.Sprintf("Im%d", len(used)+1)
-		sigImages[i] = res
-		used = append(used, res)
-	}
-	var verificationQR *imgResource
-	if len(doc.VerificationQRCode) > 0 {
-		var err error
-		verificationQR, err = loadPNG(doc.VerificationQRCode)
-		if err != nil {
-			return nil, fmt.Errorf("pdf: QR verifikasi tidak valid: %w", err)
-		}
-		verificationQR.objNum = b.alloc()
-		verificationQR.name = fmt.Sprintf("Im%d", len(used)+1)
-		used = append(used, verificationQR)
 	}
 
 	// --- Layout halaman ---
@@ -111,10 +110,7 @@ func Render(doc Document) ([]byte, error) {
 	if strings.TrimSpace(doc.Notes) != "" {
 		l.drawNotes(doc.Notes)
 	}
-	l.drawSignatures(doc.Signatures, sigImages)
-	if verificationQR != nil {
-		l.drawVerificationQRCode(verificationQR)
-	}
+	l.drawSignatures(doc.Signatures, sigImages, sigVerificationQRs)
 
 	pageCount := l.pageCount()
 	for i, page := range l.pages {
@@ -585,7 +581,7 @@ func (l *layout) drawNotes(notes string) {
 	l.y -= 6
 }
 
-func (l *layout) drawSignatures(sigs []Signature, imgs []*imgResource) {
+func (l *layout) drawSignatures(sigs []Signature, imgs, verificationQRs []*imgResource) {
 	if len(sigs) == 0 {
 		return
 	}
@@ -593,7 +589,8 @@ func (l *layout) drawSignatures(sigs []Signature, imgs []*imgResource) {
 		perRow  = 2
 		gap     = 20.0
 		boxH    = 55.0
-		blockH  = 12 + boxH + 16
+		qrSize  = 38.0
+		blockH  = 12 + boxH + 16 + qrSize + 20
 		rowGap  = 16.0
 		labelSz = 9.0
 		nameSz  = 10.0
@@ -638,19 +635,16 @@ func (l *layout) drawSignatures(sigs []Signature, imgs []*imgResource) {
 
 			// Nama di bawah kotak.
 			l.text(bx, boxY-12, sig.Name, fontBoldName, nameSz, 0, blockW, "center")
+			if qr := verificationQRs[idx]; qr != nil {
+				qrX := bx + (blockW-qrSize)/2
+				qrY := boxY - 20 - qrSize
+				drawImageOp(l.cur, qr.name, qrX, qrY, qrSize, qrSize)
+				l.text(bx, qrY-10, "QR verifikasi tanda tangan", fontRegularName, 7, 0, blockW, "center")
+			}
 		}
 
 		l.y = top - blockH - rowGap
 	}
-}
-
-func (l *layout) drawVerificationQRCode(qr *imgResource) {
-	const size = 58.0
-	l.need(size + 16)
-	top := l.y
-	drawImageOp(l.cur, qr.name, marginX, top-size, size, size)
-	l.text(marginX+size+12, top-17, "Pindai untuk verifikasi dokumen", fontBoldName, 9, 0, contentW-size-12, "left")
-	l.y = top - size - 12
 }
 
 func (l *layout) drawFooter(buf *bytes.Buffer, footer string, page, total int) {

@@ -1,0 +1,1351 @@
+<script>
+// ==========================================
+// INPUT MUTASI ANTAR GUDANG (TUG8)
+// ==========================================
+let barisTUG8Count = 0;
+let listSemuaBarangTUG8 = []; 
+let masterDataTUG8 = {}; 
+
+function initInputTUG8() {
+  if (typeof showLoading === 'function') showLoading(true);
+  sedangLoadingMaster = true; 
+  
+  const temp = document.getElementById('temp-InputTUG8').innerHTML;
+  document.getElementById('page-content').innerHTML = temp;
+  
+  document.getElementById('tug8-view-monitoring').style.display = 'block';
+  document.getElementById('tug8-view-form').style.display = 'none';
+
+  let nameToSearch = (currentUser && currentUser.user) ? currentUser.user : "";
+
+  google.script.run.withSuccessHandler(function(dataTahap1) {
+    if (!dataTahap1) {
+      if (typeof showLoading === 'function') showLoading(false);
+      sedangLoadingMaster = false;
+      Swal.fire('Error', 'Gagal memuat daftar antrean TUG8.', 'error');
+      return;
+    }
+
+    masterDataTUG8 = dataTahap1;
+    refreshTugTableTUG8();
+    
+    if (typeof showLoading === 'function') showLoading(false); 
+    
+    google.script.run.withSuccessHandler(function(dataTahap2) {
+      if (dataTahap2 && !dataTahap2.error) {
+        if (dataTahap2.barang && dataTahap2.barang.length > 1) {
+          let header = dataTahap2.barang[0];
+          let isi = dataTahap2.barang.slice(1).sort((a, b) => 
+            a[2].toString().toLowerCase().localeCompare(b[2].toString().toLowerCase())
+          );
+          dataTahap2.barang = [header, ...isi];
+        }
+        // Menggabungkan data inisial baru ke masterDataTUG8
+        masterDataTUG8 = Object.assign({}, masterDataTUG8, dataTahap2);
+        listSemuaBarangTUG8 = masterDataTUG8.barang; 
+      }
+      sedangLoadingMaster = false;
+    }).getInitialDataTUG8(nameToSearch, "tahap2");
+
+  }).getInitialDataTUG8(nameToSearch, "tahap1"); 
+}
+
+function bukaFormTUG8() {
+  if (typeof showLoading === 'function') showLoading(true);
+
+  if (sedangLoadingMaster || !masterDataTUG8.barang) {
+    setTimeout(bukaFormTUG8, 200); 
+    return; 
+  }
+
+  barisTUG8Count = 0;
+  document.getElementById('container-barang-tug8').innerHTML = "";
+  
+  document.getElementById('tug8-view-monitoring').style.display = 'none';
+  document.getElementById('tug8-view-form').style.display = 'block';
+  
+  document.getElementById('title-form-tug8').innerText = "Form Input Transfer Antar Gudang (TUG-8)";
+  const btn = document.getElementById('btn-simpan-tug8');
+  btn.innerHTML = '<i class="fas fa-save me-2"></i> SIMPAN DATA MUTASI';
+  btn.onclick = function() { saveTUG8(false); }; 
+
+  setupDropdownHeadersTUG8();
+  toggleModeInputTUG8();
+  tambahBarisTUG8(true); 
+  
+  document.getElementById('tug8-tgl').value = new Date().toISOString().split('T')[0];
+  validasiFormLengkapTUG8();
+
+  if (typeof showLoading === 'function') showLoading(false);
+}
+
+function kembaliKeMonitoringTUG8() {
+  document.getElementById('tug8-view-form').style.display = 'none';
+  document.getElementById('tug8-view-monitoring').style.display = 'block';
+  initInputTUG8(); // Refresh data
+}
+
+function editDataTUG8(noTug) {
+  if (typeof showLoading === 'function') showLoading(true);
+
+  google.script.run.withSuccessHandler(function(res) {
+    if (typeof showLoading === 'function') showLoading(false);
+    if (res.error) return alert(res.error);
+
+    // 1. Tampilkan Form & Sembunyikan Monitoring
+    document.getElementById('tug8-view-monitoring').style.display = 'none';
+    document.getElementById('tug8-view-form').style.display = 'block';
+    document.getElementById('title-form-tug8').innerText = "Update Data TUG 9: " + noTug;
+
+    // 2. Isi Data Header (Tanggal & Penerima)
+    const h = res.header;
+    document.getElementById('tug8-tgl').value = h.tanggal || "";
+    document.getElementById('tug8-penerima').value = h.penerima || "";
+
+    // 3. Setup Dropdown (Agar list option muncul dulu)
+    setupDropdownHeadersTUG8();
+
+    // 4. Jeda sedikit agar dropdown selesai render, lalu set nilainya
+    setTimeout(() => {
+      const ids = {
+        'tug8-gudang': h.gudang,
+        'tug8-dasar': h.dasar,
+        'tug8-gudangtujuan': h.gudangtujuan,
+        'tug8-pekerjaan': h.pekerjaan,
+        'tug8-fungsi': h.fungsi,
+        'tug8-pic': h.pic
+      };
+
+      for (let id in ids) {
+        const el = document.getElementById(id);
+        if (el) {
+          // Jika nilai dari database tidak ada di list, tambahkan manual ke dalam option
+          if (ids[id] && !Array.from(el.options).some(opt => opt.value == ids[id])) {
+            el.innerHTML += `<option value="${ids[id]}">${ids[id]}</option>`;
+          }
+          el.value = ids[id];
+        }
+      }
+
+      // 5. ISI DETAIL BARANG (VERSI FIXED)
+      const container = document.getElementById('container-barang-tug8');
+      container.innerHTML = ""; 
+      barisTUG8Count = 0; 
+
+      res.details.forEach((item, index) => {
+        tambahBarisTUG8(index === 0); 
+        const curId = barisTUG8Count;
+        
+        // 1. Cari data barang lengkap di master database (untuk dapat 'Jenis')
+        const dbBarang = listSemuaBarangTUG8.find(r => r[1] && r[1].toString().trim() === item.noItem.toString().trim());
+
+        const selectJenis = document.getElementById(`jenis-${curId}`);
+        const selectNama  = document.getElementById(`nama-${curId}`);
+        const inputNoItem = document.getElementById(`noitem-${curId}`);
+        const inputQty    = document.getElementById(`qty-${curId}`);
+        const inputKet    = document.getElementById(`ket-${curId}`);
+        const inputSatuan = document.getElementById(`satuan-${curId}`);
+
+        if (dbBarang) {
+          // 2. Set Jenis Barang
+          if (selectJenis) {
+            selectJenis.value = dbBarang[0]; // Kolom index 0 biasanya 'Jenis'
+          }
+
+          // 3. Trigger Filter Nama (Agar dropdown Nama Barang terisi <option>)
+          filterNamaTUG8(curId);
+
+          // 4. Set Nama Barang (Sekarang sudah ada option-nya)
+          if (selectNama) {
+            selectNama.value = item.nama || "";
+            selectNama.disabled = false;
+          }
+        }
+
+        // 5. Isi data lainnya
+        if (inputNoItem) inputNoItem.value = item.noItem || "";
+        if (inputSatuan) inputSatuan.value = item.satuan || "";
+        if (inputQty) {
+          inputQty.value = item.qty || 0;
+          inputQty.disabled = false;
+        }
+        if (inputKet) {
+          inputKet.value = item.ket || "";
+          inputKet.disabled = false;
+        }
+
+        // 6. Cek Stok (Panggil fungsi yang sudah ada untuk hitung stok real-time)
+        fillDetailTUG8(curId);
+      });
+
+      // 6. Update Fungsi Tombol Simpan menjadi Mode Update
+      const btn = document.getElementById('btn-simpan-tug8');
+      if (btn) {
+        btn.innerHTML = '<i class="fas fa-sync me-2"></i> UPDATE DATA';
+        btn.onclick = function() { saveTUG8(true, noTug); };
+      }
+
+    }, 600); // Jeda 0.6 detik agar render dropdown stabil
+
+  }).getDetailTug8(noTug); 
+}
+
+function setupDropdownHeadersTUG8() {
+  const gSelect = document.getElementById('tug8-gudang');
+  const dInput = document.getElementById('tug8-dasar'); 
+  const user = masterDataTUG8.user;
+
+  // 1. Ambil data mentah dari backend
+  const rawGudangTujuan = masterDataTUG8.gudangtujuan || [];
+  
+  // 2. KUNCI PERBAIKAN: Murni ambil Kolom A (Index 0), saring yang kembar, lalu urutkan abjad
+  let listGudangUnit = rawGudangTujuan.length > 1 
+    ? [...new Set(rawGudangTujuan.slice(1).map(r => r[0]).filter(val => val && val.toString().trim() !== ""))]
+    : [];
+    
+  listGudangUnit.sort();
+
+  if (user.isAdmin === true) {
+    gSelect.disabled = false;
+    gSelect.style.backgroundColor = "#ffffff";
+    gSelect.style.pointerEvents = "auto";
+    gSelect.innerHTML = '<option value="">- Pilih Gudang Asal -</option>' + 
+      listGudangUnit.map(g => `<option value="${g}">${g}</option>`).join('');
+    
+    gSelect.onchange = () => {
+      updateDropdownByGudangTUG8(gSelect.value);
+      toggleModeInputTUG8();
+      resetSemuaBarisTUG8(); 
+    };
+  } else {
+    gSelect.innerHTML = `<option value="${user.gudang}">${user.gudang}</option>`;
+    gSelect.value = user.gudang;
+    gSelect.disabled = true;
+    gSelect.style.backgroundColor = "#e9ecef";
+    gSelect.style.pointerEvents = "none";
+  }
+
+  if(dInput.tagName === 'SELECT') {
+     dInput.innerHTML = '<option value="MANUAL">Input Manual Hack</option>';
+  } else {
+     dInput.placeholder = "Ketik No. TUG 5 / Dasar Permintaan";
+  }
+
+  updateDropdownByGudangTUG8(user.isAdmin ? gSelect.value : user.gudang);
+}
+
+function updateDropdownByGudangTUG8(gudangName) {
+  if (!gudangName) return;
+  const uSelect = document.getElementById('tug8-gudangtujuan');
+  const pSelect = document.getElementById('tug8-pekerjaan');
+  const fSelect = document.getElementById('tug8-fungsi');
+  const picSelect = document.getElementById('tug8-pic');
+
+  const allDataRow = masterDataTUG8.gudangtujuan.slice(1);
+
+  // 1. LOGIKA BARU: Ambil list unik nama Gudang langsung dari Kolom A (Index 0)
+  const listGudangTujuan = [...new Set(allDataRow.map(r => r[0]).filter(val => val && val.toString().trim() !== ""))];
+
+  // Susun HTML dropdown biasa (Tanpa optgroup, langsung loss list gudang ke bawah)
+  let gudangtujuanOptions = '<option value="">- Pilih Gudang Tujuan -</option>';
+  listGudangTujuan.sort().forEach(g => {
+    gudangtujuanOptions += `<option value="${g}">${g}</option>`;
+  });
+  uSelect.innerHTML = gudangtujuanOptions;
+
+  // 2. Pekerjaan & Fungsi (Tetap mandiri)
+  // Ambil Pekerjaan (Kolom C / Index 2) yang tidak kosong
+  const listPekerjaan = [...new Set(allDataRow.map(r => r[2]).filter(val => val && val !== ""))];
+  pSelect.innerHTML = '<option value="">- Pilih Pekerjaan -</option>' + 
+    listPekerjaan.sort().map(p => `<option value="${p}">${p}</option>`).join('');
+
+  // --- LOGIKA OTOMATISASI FUNGSI (VLOOKUP STYLE) ---
+  pSelect.onchange = function() {
+    const selectedPekerjaan = this.value;
+    
+    // Cari baris pertama yang Pekerjaannya cocok
+    const match = allDataRow.find(r => r[2] === selectedPekerjaan);
+    
+    if (match) {
+      const fungsiValue = match[3]; // Kolom D (Index 3)
+      fSelect.value = fungsiValue; // Set nilai dropdown fungsi
+    } else {
+      fSelect.value = ""; // Reset jika tidak ketemu
+    }
+    
+    if (typeof validasiFormLengkapTUG8 === "function") validasiFormLengkapTUG8();
+  };
+
+  // Ambil Fungsi (Kolom D / Index 3) yang tidak kosong
+  const listFungsi = [...new Set(allDataRow.map(r => r[3]).filter(val => val && val !== ""))];
+  fSelect.innerHTML = '<option value="">- Pilih Fungsi -</option>' + 
+    listFungsi.sort().map(f => `<option value="${f}">${f}</option>`).join('');
+
+  // 3. PIC (Tetap filter berdasarkan gudang pengirim)
+  let filteredPIC = masterDataTUG8.pic.slice(1).filter(r => r[0] === gudangName);
+  picSelect.innerHTML = '<option value="">- Pilih PIC -</option>' + 
+    filteredPIC.map(p => `<option value="${p[2]}">${p[2]}</option>`).join('');
+
+  picSelect.onchange = validasiFormLengkapTUG8;
+  toggleModeInputTUG8();
+}
+
+function tambahBarisTUG8(isMandatory = false) {
+  if (barisTUG8Count >= 100) return; // Jangan pakai Swal dulu biar gak ganggu loop otomatis
+  
+  barisTUG8Count++;
+  const id = barisTUG8Count;
+  
+  // Pastikan list barang sudah dimuat sebelum render HTML
+  const opsiJenis = [...new Set(listSemuaBarangTUG8.slice(1).map(r => r[0]))]
+    .filter(j => j && j.toString().trim() !== "") // <-- TAMBAHKAN INI UNTUK BUANG PILIHAN KOSONG
+    .sort() 
+    .map(j => `<option value="${j}">${j}</option>`).join('');
+
+  const html = `
+    <div id="row-tug8-${id}" class="row g-2 mb-2 p-3 border rounded bg-white shadow-sm align-items-end baris-barang">
+      <div class="col-md-2">
+        <label class="small fw-bold">Scan / Jenis</label>
+        <div class="input-group">
+          <button class="btn btn-sm btn-primary" type="button" onclick="bukaScannerTUG8(${id})"><i class="fas fa-qrcode"></i></button>
+          <select id="jenis-${id}" class="form-select form-select-sm" onchange="filterNamaTUG8(${id})">
+            <option value="">- Jenis -</option>
+            ${opsiJenis}
+          </select>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <label class="small fw-bold">Nama Barang</label>
+        <select id="nama-${id}" class="form-select form-select-sm" disabled onchange="fillDetailTUG8(${id})">
+          <option value="">- Pilih Nama -</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="small fw-bold">Stok</label>
+        <input type="text" id="stok-${id}" class="form-control form-control-sm bg-light" readonly placeholder="0">
+      </div>
+      <div class="col-md-2">
+        <label class="small fw-bold">Qty TUG8</label>
+        <input type="number" id="qty-${id}" class="form-control form-control-sm" oninput="cekStokValidTUG8(${id})" disabled placeholder="0">
+      </div>
+      <div class="col-md-2">
+        <label class="small fw-bold">Keterangan</label>
+        <input type="text" id="ket-${id}" class="form-control form-control-sm" oninput="validasiFormLengkapTUG8()" disabled>
+      </div>
+      <div class="col-md-1 d-flex justify-content-center">
+        ${!isMandatory ? `
+          <button type="button" class="btn btn-sm btn-danger" onclick="hapusBarisTUG8(${id})"><i class="fas fa-trash"></i></button>` : ''}
+      </div>
+      <input type="hidden" id="noitem-${id}"><input type="hidden" id="satuan-${id}">
+    </div>`;
+    
+  // Pakai appendChild atau insertAdjacentHTML sudah benar
+  document.getElementById('container-barang-tug8').insertAdjacentHTML('beforeend', html);
+}
+
+function handleScanQRTUG8(noItem, id) {
+  if(!noItem) return;
+  const isDuplicate = Array.from(document.querySelectorAll('[id^="noitem-"]'))
+    .some(input => input.id !== `noitem-${id}` && input.value === noItem);
+
+  if(isDuplicate) {
+    Swal.fire('Terdeteksi Duplikat!', 'Barang ini sudah ada di daftar TUG8.', 'error');
+    return;
+  }
+
+  // 2. Cari di database
+  const item = listSemuaBarangTUG8.find(r => r[1].toString() === noItem.toString());
+  
+  if (item) {
+    document.getElementById(`jenis-${id}`).value = item[0];
+    filterNamaTUG8(id); // Trigger filter nama berdasarkan jenis
+    document.getElementById(`nama-${id}`).value = item[2];
+    fillDetailTUG8(id); // Langsung cek stok real-time
+    
+    // Beri feedback suara/getar jika didukung device
+    if (navigator.vibrate) navigator.vibrate(50); 
+  } else {
+    Swal.fire('Gagal!', `Kode [${noItem}] tidak ditemukan di database barang.`, 'warning');
+  }
+}
+
+function filterNamaTUG8(id) {
+  const jVal = document.getElementById(`jenis-${id}`).value;
+  const nSelect = document.getElementById(`nama-${id}`);
+  if (!nSelect) return; 
+
+  nSelect.innerHTML = '<option value="">- Pilih Nama -</option>';
+  nSelect.disabled = !jVal;
+
+  if (jVal) {
+    // 1. Filter barang berdasarkan Jenis yang dipilih
+    const filtered = listSemuaBarangTUG8.slice(1).filter(r => r[0] === jVal);
+    
+    // 2. SORTIR LAGI (Double Check) berdasarkan Nama Barang (Index 2)
+    filtered.sort(function(a, b) {
+      return a[2].toString().toLowerCase().localeCompare(b[2].toString().toLowerCase());
+    });
+
+    // 3. Masukkan ke dropdown Nama Barang
+    filtered.forEach(r => {
+      nSelect.add(new Option(r[2], r[2]));
+    });
+  }
+}
+
+function fillDetailTUG8(id) {
+  const nVal = document.getElementById(`nama-${id}`).value;
+  const item = listSemuaBarangTUG8.find(r => r[2] === nVal);
+  const gudang = document.getElementById('tug8-gudang').value;
+
+  if (item) {
+    // Isi data dasar barang
+    document.getElementById(`noitem-${id}`).value = item[1];
+    document.getElementById(`satuan-${id}`).value = item[3];
+    document.getElementById(`qty-${id}`).disabled = false;
+    document.getElementById(`ket-${id}`).disabled = false;
+    
+    // Jika gudang sudah dipilih, cek stok real-time
+    if (gudang) {
+      google.script.run.withSuccessHandler(res => {
+        const stokEl = document.getElementById(`stok-${id}`);
+        if (stokEl) {
+          stokEl.value = res;
+          cekStokValidTUG8(id);
+          validasiFormLengkapTUG8();
+        }
+      }).getStokTersediaTUG8(gudang, item[1]);
+    }
+  }
+}
+
+function cekStokValidTUG8(id) {
+  const qEl = document.getElementById(`qty-${id}`);
+  const q = parseFloat(qEl.value) || 0;
+  const s = parseFloat(document.getElementById(`stok-${id}`).value) || 0;
+  
+  qEl.style.color = (q > s) ? "red" : "black";
+  if(q > s) qEl.classList.add('is-invalid'); else qEl.classList.remove('is-invalid');
+  validasiFormLengkapTUG8();
+}
+
+let debounceTimerTUG8; 
+
+function validasiFormLengkapTUG8() {
+  clearTimeout(debounceTimerTUG8);
+  
+  debounceTimerTUG8 = setTimeout(() => {
+    const btn = document.getElementById('btn-simpan-tug8');
+    if (!btn) return;
+
+    // 1. Ambil Data Header
+    const tgl = document.getElementById('tug8-tgl').value;
+    const gudangtujuan = document.getElementById('tug8-gudangtujuan').value;
+    const pic = document.getElementById('tug8-pic').value;
+    const penerima = document.getElementById('tug8-penerima').value.trim();
+    const dasarVal = document.getElementById('tug8-dasar').value.trim();
+    
+    // CEK MODE: Apakah Ambil Dari TUG 5 (mTug5) aktif?
+    const isTug5Mode = document.getElementById('mTug5TUG8').checked;
+
+    // 2. Validasi Dasar Permintaan
+    // Jika Mode TUG 5: Wajib isi (dasarVal tidak boleh kosong)
+    // Jika Mode Manual: Opsional (selalu dianggap true/valid)
+    const dasarValid = isTug5Mode ? (dasarVal !== "") : true;
+
+    // 3. Validasi Baris Barang
+    let itemValid = true;
+    const rows = document.querySelectorAll('.baris-barang');
+    
+    if (rows.length === 0) {
+      itemValid = false;
+    } else {
+      rows.forEach(el => {
+        const id = el.id.split('-')[2];
+        const n = document.getElementById(`nama-${id}`).value;
+        const qVal = document.getElementById(`qty-${id}`).value;
+        const sVal = document.getElementById(`stok-${id}`).value;
+        
+        const q = parseFloat(qVal) || 0;
+        const s = parseFloat(sVal) || 0;
+
+        if (!n || q <= 0 || q > s) {
+          itemValid = false;
+        }
+      });
+    }
+
+    // 4. Kesimpulan Akhir (Tambahkan dasarValid di sini)
+    const siapSimpan = (tgl && gudangtujuan && pic && penerima && itemValid && dasarValid);
+
+    // 5. Update Tampilan Tombol
+    btn.disabled = !siapSimpan;
+    if (siapSimpan) {
+      btn.classList.remove('bg-transparent', 'color-primary');
+      btn.classList.add('btn-primary', 'text-white');
+      btn.style.cursor = "pointer";
+    } else {
+      btn.classList.remove('btn-primary', 'text-white');
+      btn.classList.add('bg-transparent', 'color-primary');
+      btn.style.cursor = "not-allowed";
+    }
+  }, 400); 
+}
+
+function hapusBarisTUG8(id) {
+  document.getElementById(`row-tug8-${id}`).remove();
+  validasiFormLengkapTUG8();
+}
+
+function cariJenisByNamaTUG8(namaBarang) {
+  const item = listSemuaBarangTUG8.find(r => r[2] === namaBarang);
+  return item ? item[0] : "";
+}
+
+function resetSemuaBarisTUG8() {
+  const container = document.getElementById('container-barang-tug8');
+  if (container) {
+    container.innerHTML = '';
+    barisTUG8Count = 0;
+    tambahBarisTUG8(true); // Tambah baris pertama sebagai wajib
+  }
+}
+
+async function saveTUG8(isUpdate = false, noTug = null) {
+  const btn = document.getElementById('btn-simpan-tug8');
+  const originalHTML = btn.innerHTML;
+  
+  if (!document.getElementById('tug8-tgl').value) {
+    return Swal.fire('Peringatan', 'Tanggal harus diisi!', 'warning');
+  }
+
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Memproses...';
+
+  // Data Utama (Header)
+  const payload = {
+    "isUpdate": isUpdate,
+    "noTugTarget": noTug,
+    "Tanggal": document.getElementById('tug8-tgl').value,
+    "Gudang": document.getElementById('tug8-gudang').value,
+    "Dasar": document.getElementById('tug8-dasar').value,
+    "Gudang Tujuan": document.getElementById('tug8-gudangtujuan').value,
+    "Pekerjaan": document.getElementById('tug8-pekerjaan').value,
+    "Fungsi": document.getElementById('tug8-fungsi').value,
+    "PIC Penyerah": document.getElementById('tug8-pic').value,
+    "Penerima": document.getElementById('tug8-penerima').value.toUpperCase(),
+    "listBarang": [] // Tempat menampung banyak barang
+  };
+
+  // Ambil semua baris barang
+  document.querySelectorAll('.baris-barang').forEach((el) => {
+    const id = el.id.split('-')[2]; 
+    const nama = document.getElementById(`nama-${id}`).value;
+    
+    // Hanya masukkan jika Nama Barang terisi
+    if (nama && nama.trim() !== "") {
+      payload.listBarang.push({
+        "Nama Barang": nama,
+        "No Item": document.getElementById(`noitem-${id}`).value,
+        "Satuan": document.getElementById(`satuan-${id}`).value,
+        "Jumlah": parseFloat(document.getElementById(`qty-${id}`).value) || 0,
+        "Keterangan": document.getElementById(`ket-${id}`).value
+      });
+    }
+  });
+
+  if (payload.listBarang.length === 0) {
+    btn.disabled = false;
+    btn.innerHTML = originalHTML;
+    return Swal.fire('Peringatan', 'Minimal isi 1 Nama Barang!', 'warning');
+  }
+
+  google.script.run.withSuccessHandler(res => {
+    if(res.success) {
+      google.script.run.syncTUG8ToMutasi();
+
+      Swal.fire('Berhasil!', res.msg, 'success').then(() => {
+        isUpdate ? kembaliKeMonitoringTUG8() : initInputTUG8();
+      });
+    } else {
+      Swal.fire('Gagal!', res.msg, 'error');
+      btn.disabled = false; 
+      btn.innerHTML = originalHTML;
+    }
+  }).processSaveTUG8(payload); 
+}
+
+function toggleModeInputTUG8() {
+  const isTug5 = document.getElementById('mTug5TUG8').checked;
+  const dInputContainer = document.getElementById('container-tug8');
+  const gudangTerpilih = document.getElementById('tug8-gudang').value;
+  
+  const listPermintaan = masterDataTUG8.permintaan || [];
+  const headers = listPermintaan[0] || [];
+  
+  const getIdx = (name) => headers.findIndex(h => h && h.toString().toLowerCase().trim() === name.toLowerCase().trim());
+
+  const idxGudang = getIdx("Gudang");
+  const idxNoTug  = getIdx("NoTUG5");
+  const idxUnit   = getIdx("Unit"); 
+
+  // FILTER LOGIC
+  let rawData = listPermintaan.slice(1).filter(r => {
+    const noTugAda = r[idxNoTug] && r[idxNoTug] !== "";
+    if (!gudangTerpilih) return noTugAda; 
+    return noTugAda && r[idxGudang] === gudangTerpilih; 
+  });
+
+  let mapUnik = new Map();
+  rawData.forEach(r => {
+    if (!mapUnik.has(r[idxNoTug])) {
+      const detail = idxUnit !== -1 ? r[idxUnit] : (r[4] || "");
+      mapUnik.set(r[idxNoTug], detail); 
+    }
+  });
+
+  let options = '';
+  let labelTeks = 'Dasar Permintaan (Opsional)';
+  
+  if (isTug5) {
+    options = Array.from(mapUnik.keys())
+      .sort((a, b) => b.toString().localeCompare(a.toString(), undefined, {numeric: true}))
+      .map(no => `<option value="${no}">${no} - ${mapUnik.get(no)}</option>`).join('');
+    labelTeks = 'Dasar Permintaan <span class="text-danger">*</span>';
+  } else {
+    options = '<option value="">- Input Manual Aktif -</option>';
+  }
+
+  // Render ulang container dasar permintaan secara presisi
+  dInputContainer.innerHTML = `
+    <label class="small fw-bold">${labelTeks}</label>
+    <select id="tug8-dasar" class="form-select form-select-sm pro-input w-100" 
+            onchange="handleTUG8ModeSelection(this.value)">
+      <option value="">- Pilih No TUG 5 -</option>
+      ${options}
+    </select>`;
+
+  validasiFormLengkapTUG8();
+}
+
+function handleTUG8ModeSelection(val) {
+  const isTug5 = document.getElementById('mTug5TUG8').checked;
+  if (isTug5 && val) {
+    handleTUG8PilihanTug5(val);
+  } else {
+    validasiFormLengkapTUG8();
+  }
+}
+
+function handleTUG8PilihanTug5(noTugSelected) {
+  if (!noTugSelected) return;
+  if (typeof showLoading === 'function') showLoading(true);
+
+  try {
+    const listPermintaan = masterDataTUG8.permintaan || [];
+    const headers = listPermintaan[0]; // Baris pertama sebagai referensi header
+    
+    // Fungsi pembantu untuk cari index berdasarkan nama header (Case Insensitive & Trim)
+    const getIdx = (name) => headers.findIndex(h => h && h.toString().toLowerCase().trim() === name.toLowerCase().trim());
+
+    // Mapping Index Header
+    const idx = {
+      noTug: getIdx("NoTUG5"),
+      namaPenerima: getIdx("Nama"),
+      gudangtujuan: getIdx("Unit"),
+      pekerjaan: getIdx("Pekerjaan"),
+      namaBarang: getIdx("Nama Barang"),
+      noItem: getIdx("No Item"),
+      satuan: getIdx("Satuan"),
+      jumlah: getIdx("Jumlah")
+    };
+
+    // Filter baris yang sesuai No TUG
+    const rowsFound = listPermintaan.filter(r => r[idx.noTug] && r[idx.noTug].toString() === noTugSelected.toString());
+    if (rowsFound.length === 0) return;
+
+    // 1. ISI HEADER FORM
+    const firstRow = rowsFound[0];
+    if (idx.gudangtujuan !== -1) document.getElementById('tug8-gudangtujuan').value = firstRow[idx.gudangtujuan] || "";
+    if (idx.pekerjaan !== -1) {
+      const pSelect = document.getElementById('tug8-pekerjaan');
+      pSelect.value = firstRow[idx.pekerjaan] || "";
+      pSelect.dispatchEvent(new Event('change')); 
+    }
+    if (idx.namaPenerima !== -1) document.getElementById('tug8-penerima').value = (firstRow[idx.namaPenerima] || "").toUpperCase();
+
+    // 2. RESET & ISI DETAIL BARANG
+    const container = document.getElementById('container-barang-tug8');
+    container.innerHTML = ''; 
+    barisTUG8Count = 0;
+
+    rowsFound.forEach((row, index) => {
+      const namaBrgSheet = row[idx.namaBarang];
+      const noItemSheet = row[idx.noItem];
+
+      if (namaBrgSheet) {
+        tambahBarisTUG8(index === 0); //
+        const id = barisTUG8Count;
+        
+        // --- LOGIKA XLOOKUP JENIS DARI DATABASE BARANG ---
+        const dbBarang = listSemuaBarangTUG8.find(r => 
+          r[1] && r[1].toString().trim() === (noItemSheet ? noItemSheet.toString().trim() : "")
+        );
+
+        const jSelect = document.getElementById(`jenis-${id}`);
+        const nSelect = document.getElementById(`nama-${id}`);
+
+        if (dbBarang) {
+          // Set Jenis Otomatis (XLOOKUP Berhasil)
+          jSelect.value = dbBarang[0]; 
+          
+          // Re-render Dropdown Nama supaya isi pilihannya sesuai Jenis
+          const filtered = listSemuaBarangTUG8.slice(1).filter(r => r[0] === dbBarang[0]);
+          nSelect.innerHTML = '<option value="">- Pilih Nama -</option>';
+          filtered.forEach(r => nSelect.add(new Option(r[2], r[2])));
+          nSelect.disabled = false;
+          nSelect.value = namaBrgSheet;
+        } else {
+          // Fallback jika No Item tidak ada di database
+          nSelect.innerHTML = `<option value="${namaBrgSheet}">${namaBrgSheet}</option>`;
+          nSelect.value = namaBrgSheet;
+          nSelect.disabled = false;
+        }
+
+        // Isi Data Hidden & Qty
+        document.getElementById(`noitem-${id}`).value = noItemSheet || "";
+        document.getElementById(`satuan-${id}`).value = row[idx.satuan] || "";
+        document.getElementById(`qty-${id}`).value = row[idx.jumlah] || 0;
+        
+        document.getElementById(`qty-${id}`).disabled = false;
+        document.getElementById(`ket-${id}`).disabled = false;
+        
+        fillDetailTUG8(id); // Jalankan cek stok real-time
+      }
+    });
+
+  } catch (err) {
+    console.error("Mapping Error:", err);
+  } finally {
+    if (typeof showLoading === 'function') showLoading(false);
+    validasiFormLengkapTUG8(); //
+  }
+}
+
+
+// --- FUNGSI UTAMA & MONITORING TABEL ---
+let activeRowIdForTTDTUG8 = null;
+let currentTTDTypeTUG8 = "";
+let selectedFileBlobTUG8 = null; 
+let mDrawingTUG8 = false;
+
+// --- REFRESH TABEL MONITORING ---
+function refreshTugTableTUG8() {
+    const tbody = document.getElementById('tbodyTUGTUG8');
+    if (!tbody) return;
+
+    tbody.innerHTML = '<tr><td colspan="12" class="text-center">Memuat data pending...</td></tr>';
+
+    google.script.run.withSuccessHandler(data => {
+        tbody.innerHTML = '';
+        const user = masterDataTUG8.user;
+
+        let filteredData = data;
+        if (user && user.isAdmin === false) {
+            filteredData = data.filter(r => r.dariGudang === user.gudang);
+        }
+
+        if (!filteredData || filteredData.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="11" class="text-center">Tidak ada data TUG pending.</td></tr>';
+            return;
+        }
+
+        filteredData.forEach(r => {
+            // --- 1. LOGIKA TOMBOL FOTO ---
+            let btnFoto = "";
+            const isFotoAda = r.urlFoto && r.urlFoto.includes("http");
+
+            if (isFotoAda) {
+                btnFoto = `<a href="${r.urlFoto}" target="_blank" class="btn btn-xs btn-success" style="border-radius:15px;">🖼️ Lihat</a>`;
+            } else {
+                btnFoto = `<button class="btn btn-xs btn-warning" onclick="openModalFotoTUG8(${r.rowId}, '${r.noTug}')" style="border-radius:15px;">📸 Foto</button>`;
+            }
+
+            // --- LOGIKA KOLOM WA (Tampil HANYA jika status ada) ---
+            let kolomWA = '<span class="text-muted">-</span>'; 
+            if (r.statusWa && r.statusWa !== "" && r.statusWa !== "-") {
+                kolomWA = `
+                    <div class="d-flex flex-row align-items-center gap-2">
+                        <span class="badge bg-light text-dark border" style="font-size: 0.7rem; white-space: nowrap;">
+                            ${r.statusWa}
+                        </span>
+                        <button class="btn btn-xs btn-outline-success" onclick="triggerPesanApprovalTUG8(${r.rowId}, event)" title="Kirim WA">
+                            <i class="fab fa-whatsapp"></i>
+                        </button>
+                    </div>
+                `;
+            }
+
+            // --- 2. LOGIKA WARNA BARIS (OPSIONAL BIAR KEREN) ---
+            // Kalau TTD sudah OK semua tapi foto belum ada, kasih warna kuning soft
+            const ttdLengkap = r.ttdPemeriksa && r.ttdPenerima;
+            const bgStyle = (ttdLengkap && !isFotoAda) ? 'style="background-color: #fff3cd;"' : '';
+
+            const tr = document.createElement('tr');
+            if (bgStyle) tr.setAttribute('style', 'background-color: #fff3cd;'); // Kuning peringatan foto
+
+            const rowJson = JSON.stringify(r).replace(/'/g, "\\'");
+            const baseUrl = google.script.run.withSuccessHandler(url => url).getScriptUrl(); // Fungsi untuk ambil URL Web App
+
+            tr.innerHTML = `
+                <td><small>${r.noTug}</small></td>
+                <td><small>${r.tanggal}</small></td>
+                <td><small>${r.dariGudang}</small></td>
+                <td><small>${r.diTUG8kanKe}</small></td>
+                <td><small>${r.pekerjaan}</small></td>
+                <td class="d-flex gap-1">
+                    <button class="btn btn-xs btn-primary" onclick="editDataTUG8('${r.noTug}')">✏️ Edit</button>
+                    <button class="btn btn-xs btn-danger" onclick="hapusTug8Total(${r.rowId}, '${r.noTug}')">🗑 Hapus</button>
+                    <button class="btn btn-xs btn-dark" onclick="printAllQRByTug('${r.noTug}')" title="Print Semua QR APD">🖨️</button>
+                </td>
+                <td class="text-center">${btnFoto}</td>
+                <td>${r.ttdPemeriksa ? '<span class="text-success fw-bold small">✅ OK</span>' : `<button class="btn btn-xs btn-warning" onclick="openTTDTableTUG8(${r.rowId}, 'Pemeriksa', '${r.noTug}')">Tanda Tangan</button>`}</td>
+                <td>${r.ttdPenerima ? 
+                    '<span class="text-success fw-bold small">✅ OK</span>' : 
+                    `<div class="d-flex flex-row gap-1">
+                        <button class="btn btn-xs btn-warning" onclick="openTTDTableTUG8(${r.rowId}, 'Penerima', '${r.noTug}')" title="Tanda Tangan">✍️</button>
+                        <button class="btn btn-xs btn-outline-primary" onclick="copyMagicLinkTUG8(${r.rowId}, '${r.noTug}')" title="Copy Link">🔗 Link</button>
+                    </div>`
+                }</td>
+                <td style="min-width: 150px;">${kolomWA}</td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }).getTug8WaitingList();
+}
+
+function triggerPesanApprovalTUG8(rowId, event) {
+    const btn = event.currentTarget;
+    const originalContent = btn.innerHTML;
+    
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+
+    // Loading Alert
+    Swal.fire({
+        title: 'Memproses WA...',
+        text: 'Sedang mengecek dokumen & mengirim notifikasi.',
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading(); }
+    });
+
+    google.script.run
+        .withSuccessHandler((result) => {
+            btn.disabled = false;
+            btn.innerHTML = originalContent;
+            
+            Swal.fire({
+                icon: 'success',
+                title: 'Berhasil!',
+                text: 'Status: ' + result,
+                confirmButtonColor: '#0059b3'
+            });
+            
+            // Refresh data tabel jika fungsi tersedia
+            if (typeof refreshTugTableTUG8 === "function") refreshTugTableTUG8();
+        })
+        .withFailureHandler((err) => {
+            btn.disabled = false;
+            btn.innerHTML = originalContent;
+            
+            Swal.fire({
+                icon: 'error',
+                title: 'Gagal Kirim',
+                text: err.message,
+                confirmButtonColor: '#d33'
+            });
+        })
+        .triggerPesanApprovalTUG8(rowId); 
+}
+
+function copyMagicLinkTUG8(rowId, noTug) {
+    // Ambil URL Web App (Pastikan fungsi getScriptUrl ada di .gs)
+    google.script.run.withSuccessHandler(function(url) {
+        // Link format: URL_WEB_APP?action=externalTTD&id=123
+        const magicLink = `${url}?action=externalTTD&id=${rowId}`;
+        
+        const el = document.createElement('textarea');
+        el.value = magicLink;
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+        
+        Swal.fire('Berhasil!', 'Link TTD untuk No: ' + noTug + ' telah disalin. Kirim ke WA penerima.', 'success');
+    }).getScriptUrl();
+}
+
+
+window.hapusTug8Total = (rowId, noTug) => {
+    if (!noTug) {
+        return Swal.fire("Error", "Nomor TUG tidak terdeteksi!", "error");
+    }
+
+    Swal.fire({
+        title: "Apakah Anda yakin?",
+        text: `Semua baris dengan No TUG ${noTug} akan dihapus permanen!`,
+        icon: "warning",
+        showCancelButton: true,
+        confirmButtonColor: "#dc3545",
+        cancelButtonColor: "#6c757d",
+        confirmButtonText: "Ya, Hapus Semua!",
+        cancelButtonText: "Batal"
+    }).then((result) => {
+        if (result.isConfirmed) {
+            const loader = document.getElementById('loading-overlay');
+            if (loader) loader.style.display = 'flex';
+            
+            google.script.run
+                .withSuccessHandler((res) => {
+                    if (loader) loader.style.display = 'none';
+                    
+                    if (typeof refreshTugTableTUG8 === 'function') {
+                        refreshTugTableTUG8(); 
+                    }
+                    
+                    Swal.fire("Terhapus!", "Data berhasil dihapus dari sistem.", "success");
+
+                    if (res && res.urls && res.urls.length > 0) {
+                        res.urls.forEach(url => {
+                            google.script.run.withSuccessHandler(null).withFailureHandler(null).hapusFileSupabaseDariUrl(url);
+                        });
+                    }
+
+                    try {
+                        google.script.run
+                          .withSuccessHandler(function() {})
+                          .withFailureHandler(function(err) {})
+                          .syncTUG8ToMutasi();
+                    } catch (e) {
+                    }
+                })
+                .withFailureHandler((err) => {
+                    if (loader) loader.style.display = 'none';
+                    
+                    if (typeof refreshTugTableTUG8 === 'function') {
+                        refreshTugTableTUG8(); 
+                    }
+                    
+                    Swal.fire("Selesai!", "Proses hapus selesai diproses.", "success");
+                })
+                .hapusTug8TotalGS(noTug); 
+        }
+    });
+};
+
+
+// --- DETAIL BARANG ---
+window.openDetailTUG8 = (rowData) => {
+    const tbody = document.getElementById('tbodyDetailTUG');
+    tbody.innerHTML = '';
+    const currentItemCount = rowData.items.length;
+    document.getElementById('itemCountLabel').textContent = `Total: ${currentItemCount} / 20 Item`;
+
+    rowData.items.forEach((item, index) => {
+        const tr = document.createElement('tr');
+        const itemJson = JSON.stringify(item).replace(/'/g, "\\'"); 
+        tr.innerHTML = `
+            <td>${index + 1}</td>
+            <td>${item.nama}</td>
+            <td>${item.no}</td>
+            <td>${item.satuan}</td>
+            <td>${item.jumlah}</td>
+            <td>${item.totalHarga || 0}</td> 
+            <td>${item.ket || '-'}</td>
+            <td style="text-align:center;">
+                <button class="btn btn-xs btn-primary" style="background:#28a745" onclick='updateDataTUG(${rowData.rowId}, ${itemJson}, ${index})'>✏️ Edit</button>
+                <button class="btn btn-xs btn-danger" style="background:#dc3545" onclick="hapusItemTertentu(${rowData.rowId}, ${index})">🗑 Hapus</button>
+            </td>`;
+        tbody.appendChild(tr);
+    });
+
+    const btnTambah = document.getElementById('btnTambahItemDetail');
+    btnTambah.style.display = currentItemCount < 20 ? 'inline-block' : 'none';
+    btnTambah.onclick = () => bukaFormTambahItem(rowData.rowId, currentItemCount);
+    document.getElementById('modalDetailTUG').style.display = 'block';
+};
+
+let blobHanyaFotoTUG8 = null;
+
+// --- FOTO SERAH TERIMA BARANG DENGAN WATERMARK ATAS & ALAMAT REAL ---
+window.openModalFotoTUG8 = (rowId, noTug) => { 
+    document.getElementById('fotoRowIdTUG8').value = rowId;
+    const modalTitle = document.getElementById('modalUploadFotoTUG8').querySelector('h3');
+    if(modalTitle) modalTitle.innerText = "Upload Foto Bukti - TUG: " + noTug;
+    
+    document.getElementById('imgpreviewHanyaFotoTUG8').style.display = 'none';
+    document.getElementById('namaFileHanyaFotoTUG8').innerText = "Belum ada foto terpilih";
+    blobHanyaFotoTUG8 = null;
+    document.getElementById('modalUploadFotoTUG8').style.display = 'flex';
+};
+
+window.previewHanyaFotoTUG8 = (input) => {
+  const file = input.files[0];
+  if (!file) return;
+
+  document.getElementById('namaFileHanyaFotoTUG8').innerText = "⏳ Sedang mengambil lokasi & alamat...";
+
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition((position) => {
+      const lat = position.coords.latitude.toFixed(6);
+      const lon = position.coords.longitude.toFixed(6);
+      
+      // Jalankan ambil alamat secara terpisah agar tidak mematikan fungsi utama
+      ambilAlamatLengkapTUG8(lat, lon).then(alamatReal => {
+         prosesGambarWatermarkAtasTUG8(file, alamatReal, lat, lon);
+      }).catch(err => {
+         prosesGambarWatermarkAtasTUG8(file, `Lat: ${lat}, Lon: ${lon}`, lat, lon);
+      });
+
+    }, (err) => {
+      prosesGambarWatermarkAtasTUG8(file, "Lokasi tidak diizinkan", "-", "-");
+    }, { enableHighAccuracy: true, timeout: 8000 });
+  } else {
+    prosesGambarWatermarkAtasTUG8(file, "GPS tidak didukung", "-", "-");
+  }
+};
+
+// Fungsi untuk mengambil alamat lengkap dari koordinat (Gratis pakai OpenStreetMap)
+async function ambilAlamatLengkapTUG8(lat, lon) {
+  try {
+    // URL API Nominatim OpenStreetMap
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`;
+    
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'LogistikUPKAL2-AppsScript/1.0' // Wajib isi User-Agent untuk Nominatim
+      }
+    });
+    
+    if (!response.ok) throw new Error("Gagal fetch alamat");
+    
+    const data = await response.json();
+    
+    if (data && data.display_name) {
+      // display_name biasanya sangat lengkap. Kita bisa rapikan sedikit.
+      // Misal: hanya ambil Jalan, Kelurahan, Kec, Kota/Kab
+      const a = data.address;
+      const jalan = a.road || a.pedestrian || a.suburb || "";
+      const kel = a.village || a.suburb || a.hamlet || "";
+      const kec = a.city_district || a.district || "";
+      const kota = a.city || a.regency || a.municipality || "";
+      
+      let alamatRapi = "";
+      if (jalan) alamatRapi += `Jl. ${jalan}, `;
+      if (kel) alamatRapi += `Kel. ${kel}, `;
+      if (kec) alamatRapi += `Kec. ${kec}, `;
+      if (kota) alamatRapi += `${kota}`;
+      
+      return alamatRapi || data.display_name; // Pakai yang rapi atau fallback ke display_name asli
+    } else {
+      return `Koordinat: ${lat.toFixed(6)}, ${lon.toFixed(6)}`; // Fallback ke koordinat
+    }
+  } catch (error) {
+    console.error("Error Reverse Geocoding:", error);
+    return `Koordinat: ${lat.toFixed(6)}, ${lon.toFixed(6)} (Alamat gagal dimuat)`;
+  }
+}
+
+function prosesGambarWatermarkAtasTUG8(file, lokasiTeks, lat, lon) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.src = e.target.result;
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      
+      // 1. Resize proporsional (Target LEBAR 1500px agar lebih lega)
+      const targetWidth = 1500;
+      const scale = targetWidth / img.width;
+      canvas.width = targetWidth;
+      canvas.height = img.height * scale;
+      
+      // 2. Gambar fotonya dulu
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      
+      // 3. Persiapkan Data (Waktu + Alamat + Koordinat)
+      const sekarang = new Date();
+      const waktuTeks = sekarang.toLocaleString('id-ID', { 
+        weekday: 'long', day: '2-digit', month: 'long', year: 'numeric', 
+        hour: '2-digit', minute: '2-digit'
+      });
+      
+      const baris1 = `Timestamp: ${waktuTeks}`;
+      const baris2 = `Lokasi: ${lokasiTeks}`;
+      const baris3 = `Koordinat: ${lat}, ${lon}`;
+
+      // --- LOGIKA STEMPEL RAKSASA ---
+      ctx.fillStyle = "#FFFFFF"; // Warna teks tetap putih
+      ctx.strokeStyle = "black"; // Warna garis pinggir hitam
+      ctx.lineWidth = 4;         // Ketebalan garis pinggir
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      
+      const fontSize = Math.floor(canvas.width * 0.038); 
+      ctx.font = `bold ${fontSize}px sans-serif`;
+      
+      const marginX = 60; 
+      const marginY = 100;
+      const spasiAntarBaris = fontSize + 25; 
+
+      // 3. Fungsi pembantu untuk gambar teks + outline (biar gak ngetik berulang)
+      const gambarTeksKuat = (teks, x, y) => {
+          ctx.strokeText(teks, x, y); // Gambar outline hitam dulu
+          ctx.fillText(teks, x, y);   // Baru tumpuk dengan warna putih
+      };
+
+      // 4. Gambar 4 Baris Teks
+      gambarTeksKuat(baris1, marginX, marginY);
+      gambarTeksKuat(baris2, marginX, marginY + spasiAntarBaris);
+      
+      ctx.font = `bold ${fontSize - 5}px sans-serif`;
+      ctx.lineWidth = 3; // Garis pinggir agak tipisan buat teks kecil
+      gambarTeksKuat(baris3, marginX, marginY + (spasiAntarBaris * 2));
+
+      // 4. Convert ke Base64
+      const dataBaru = canvas.toDataURL('image/jpeg', 0.85);
+
+      // 5. TAMPILKAN KE PREVIEW
+      const elPreview = document.getElementById('imgpreviewHanyaFotoTUG8');
+      if (elPreview) {
+        elPreview.src = dataBaru;
+        elPreview.style.display = 'block';
+        
+        // --- TAMBAHKAN BARIS INI, BOSS! ---
+        // Ini yang menghapus tulisan "Sedang mengambil data..."
+        document.getElementById('namaFileHanyaFotoTUG8').innerText = "✅ Foto berhasil diproses: " + file.name;
+      }
+      
+      blobHanyaFotoTUG8 = {
+        data: dataBaru.split(',')[1],
+        mimeType: 'image/jpeg',
+        fileName: "Bukti_" + file.name.replace(/\.[^/.]+$/, "") + ".jpg"
+      };
+    };
+  };
+  reader.readAsDataURL(file);
+}
+
+window.simpanHanyaFotoTUG8 = () => {
+    if (!blobHanyaFotoTUG8) return Swal.fire("Peringatan", "Ambil foto dulu!", "warning");
+    
+    const rowId = document.getElementById('fotoRowIdTUG8').value;
+
+    // 1. Tampilkan Loading Swal agar user tidak bisa klik apa-apa lagi
+    Swal.fire({
+        title: 'Sedang Mengunggah...',
+        text: 'Mohon tunggu...Sedang memproses!',
+        allowOutsideClick: false,
+        didOpen: () => {
+            Swal.showLoading();
+        }
+    });
+
+    // 2. Jalankan fungsi upload
+    google.script.run
+        .withSuccessHandler((res) => {
+            // Tutup Modal & Loading
+            document.getElementById('modalUploadFotoTUG8').style.display = 'none';
+            google.script.run.syncTUG8ToMutasi();
+            Swal.close(); 
+
+            // Notifikasi Berhasil
+            Swal.fire({
+                icon: 'success',
+                title: 'Berhasil!',
+                text: 'Foto sudah tersimpan aman.',
+                timer: 2000,
+                showConfirmButton: false
+            });
+            
+            refreshTugTableTUG8(); // Refresh tabel agar tombol berubah jadi "Lihat"
+        })
+        .withFailureHandler(err => {
+            Swal.close();
+            Swal.fire("Waduh Gagal!", err.toString(), "error");
+        })
+        .saveFotoHanyaGSTUG8(rowId, blobHanyaFotoTUG8);
+};
+
+// --- TANDA TANGAN ---
+mDrawingTUG8 = false;
+
+window.openTTDTableTUG8 = (rowId, type, noTug) => {
+    activeRowIdForTTDTUG8 = rowId;
+    currentTTDTypeTUG8 = type;
+    
+    const mCanvas = document.getElementById('canvasModalTTDTUG8');
+    const mCtx = mCanvas.getContext('2d');
+    
+    document.getElementById('modalTitleTTDTUG8').textContent = "Tanda Tangan " + type;
+    document.getElementById('modalTTD').style.display = 'block';
+
+    const w = mCanvas.offsetWidth;
+    const h = 200;
+
+    mCanvas.width = w * 2; 
+    mCanvas.height = h * 2;
+    mCanvas.style.width = w + 'px';
+    mCanvas.style.height = h + 'px';
+    mCtx.scale(2, 2);
+    
+    mCtx.lineWidth = 3; 
+    mCtx.lineCap = "round"; 
+    mCtx.lineJoin = "round";
+    mCtx.strokeStyle = "#000"; 
+
+    mCanvas.onmousedown = (e) => { mDrawingTUG8 = true; drawTug8(e, mCanvas, mCtx); };
+    mCanvas.onmousemove = (e) => drawTug8(e, mCanvas, mCtx);
+    
+    mCanvas.addEventListener('touchstart', (e) => { 
+        mDrawingTUG8 = true; 
+        drawTug8(e, mCanvas, mCtx); 
+    }, { passive: false });
+    
+    mCanvas.addEventListener('touchmove', (e) => { 
+        drawTug8(e, mCanvas, mCtx); 
+    }, { passive: false });
+
+    const stopAll = () => { mDrawingTUG8 = false; mCtx.beginPath(); };
+    window.onmouseup = stopAll;
+    mCanvas.ontouchend = stopAll;
+};
+
+function drawTug8(e, canvas, ctx) {
+    if (!mDrawingTUG8) return;
+    e.preventDefault();
+
+    const rect = canvas.getBoundingClientRect();
+    let clientX, clientY;
+
+    if (e.touches && e.touches.length > 0) {
+        clientX = e.touches[0].clientX;
+        clientY = e.touches[0].clientY;
+    } else {
+        clientX = e.clientX;
+        clientY = e.clientY;
+    }
+    
+    const x = (clientX - rect.left);
+    const y = (clientY - rect.top);
+
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+}
+
+window.saveModalTTDTUG8 = () => {
+    const canvas = document.getElementById('canvasModalTTDTUG8');
+    
+    // 1. CEK APAKAH KOSONG (Cara lebih efisien)
+    const ctx = canvas.getContext('2d');
+    const pixelData = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const isCanvasEmpty = !Array.from(pixelData).some(p => p !== 0);
+
+    if (isCanvasEmpty) {
+        return Swal.fire("Peringatan", "Tanda tangan masih kosong!", "warning");
+    }
+
+    // 2. PROSES CROP OTOMATIS (Mencari area coretan saja)
+    const trimmedCanvas = trimCanvasTUG8(canvas);
+    
+    // 3. AMBIL DATA URL (Sudah otomatis transparan karena bg canvas tidak diwarnai)
+    const dataUrl = trimmedCanvas.toDataURL("image/png");
+
+    // Tampilkan loading
+    Swal.fire({
+        title: 'Menyimpan Tanda Tangan...',
+        text: 'Sedang memproses crop & upload...',
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading(); }
+    });
+
+    google.script.run
+        .withSuccessHandler(() => {
+            Swal.close();
+            closeModalTTDTUG8();
+            google.script.run.syncTUG8ToMutasi();
+            if(typeof refreshTugTableTUG8 === "function") refreshTugTableTUG8(); 
+            Swal.fire({
+                icon: 'success',
+                title: 'Berhasil!',
+                text: 'Tanda tangan transparan berhasil disimpan.',
+                timer: 2000,
+                showConfirmButton: false
+            });
+        })
+        .withFailureHandler((err) => {
+            Swal.close();
+            Swal.fire("Gagal Simpan", "Terjadi kesalahan: " + err, "error");
+        })
+        .saveTTDToDriveAndSheetTUG8(activeRowIdForTTDTUG8, currentTTDTypeTUG8, dataUrl);
+};
+
+// --- HELPER CLOSE MODAL ---
+window.closeModalFotoTUG8 = () => document.getElementById('modalUploadFotoTUG8').style.display = 'none';
+window.closeModalTTDTUG8 = () => document.getElementById('modalTTD').style.display = 'none';
+window.clearModalTTDTUG8 = () => {
+  const c = document.getElementById('canvasModalTTDTUG8');
+  c.getContext('2d').clearRect(0,0, c.width, c.height);
+};
+
+function trimCanvasTUG8(canvas) {
+    const ctx = canvas.getContext('2d');
+    const width = canvas.width;
+    const height = canvas.height;
+    const pixels = ctx.getImageData(0, 0, width, height);
+    const l = pixels.data.length;
+    let bound = { top: null, left: null, right: null, bottom: null };
+    let x, y, i;
+
+    // Cari batas pixel yang tidak transparan
+    for (i = 0; i < l; i += 4) {
+        if (pixels.data[i + 3] !== 0) { // Cek Alpha channel
+            x = (i / 4) % width;
+            y = ~~((i / 4) / width);
+
+            if (bound.top === null) bound.top = y;
+            if (bound.left === null) bound.left = x;
+            else if (x < bound.left) bound.left = x;
+            if (bound.right === null) bound.right = x;
+            else if (x > bound.right) bound.right = x;
+            if (bound.bottom === null) bound.bottom = y;
+            else if (y > bound.bottom) bound.bottom = y;
+        }
+    }
+
+    // Jika tidak ada coretan sama sekali, kembalikan canvas asli
+    if (bound.top === null) return canvas;
+
+    // Tambah padding sedikit (10 pixel) agar tidak terlalu mepet
+    const padding = 20; 
+    const trimWidth = (bound.right - bound.left) + padding;
+    const trimHeight = (bound.bottom - bound.top) + padding;
+
+    const trimmed = document.createElement('canvas');
+    trimmed.width = trimWidth;
+    trimmed.height = trimHeight;
+
+    // Gambar ulang area coretan ke canvas baru yang lebih kecil
+    trimmed.getContext('2d').drawImage(
+        canvas,
+        bound.left - (padding/2), bound.top - (padding/2), trimWidth, trimHeight,
+        0, 0, trimWidth, trimHeight
+    );
+
+    return trimmed;
+}
+
+</script>

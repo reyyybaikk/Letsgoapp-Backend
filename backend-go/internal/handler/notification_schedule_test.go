@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"letsgo-backend-go/internal/model"
 )
 
@@ -60,5 +61,26 @@ func TestTasksForStageExcludesExternalRecipientFromPush(t *testing.T) {
 	tx := &model.Transaction{DocType: "TUG8_MUTASI_KELUAR", Tug8WorkflowVersion: &version}
 	if tasks := tasksForStage(tx, "recipient"); len(tasks) != 0 {
 		t.Fatalf("TUG-8 external recipient stage should not create app signers, got %v", tasks)
+	}
+}
+
+func TestTUG10ThreeSignerNotificationsTargetSofyanAndReceivingWarehouse(t *testing.T) {
+	version := int16(2)
+	warehouseID := uuid.New()
+	tx := &model.Transaction{
+		DocType:              "TUG10_RETURN",
+		Tug10WorkflowVersion: &version,
+		TargetWarehouseID:    &warehouseID,
+	}
+
+	tasks := tasksForStage(tx, "warehouse_head")
+	if len(tasks) != 1 {
+		t.Fatalf("warehouse-head tasks = %v; want one task", tasks)
+	}
+	if tasks[0].signerName != "sofyan.hartopo" {
+		t.Fatalf("warehouse-head signer = %q; want sofyan.hartopo", tasks[0].signerName)
+	}
+	if tasks[0].warehouseID == nil || *tasks[0].warehouseID != warehouseID {
+		t.Fatalf("warehouse-head warehouse = %v; want receiving warehouse %s", tasks[0].warehouseID, warehouseID)
 	}
 }

@@ -66,3 +66,40 @@ func TestVersionTwoSignerRecipientQueryInspectorKeepsGlobalRoleArg(t *testing.T)
 		t.Fatalf("query has %d placeholders for %d args", count, len(args))
 	}
 }
+
+func TestTUG10SignerRecipientQueryTargetsNamedSignersAndManagerUnit(t *testing.T) {
+	warehouseID := uuid.MustParse("ff99ce34-5968-4006-9e57-116535782029")
+	version := int16(2)
+	tx := &model.Transaction{
+		DocType:              "TUG10_RETURN",
+		Tug10WorkflowVersion: &version,
+	}
+
+	inspectorQuery, inspectorArgs := versionTwoSignerRecipientQuery(tx, notificationTask{
+		stage:        "inspector",
+		roleKey:      "pemeriksa",
+		positionType: "PEMERIKSA",
+		warehouseID:  &warehouseID,
+		signerName:   "Norman",
+	})
+	if !strings.Contains(inspectorQuery, "account.full_name") ||
+		!reflect.DeepEqual(inspectorArgs[len(inspectorArgs)-1], "Norman") {
+		t.Fatal("TUG-10 inspector notification should target the assigned full name")
+	}
+	if count := strings.Count(inspectorQuery, "?"); count != len(inspectorArgs) {
+		t.Fatalf("inspector query has %d placeholders for %d args", count, len(inspectorArgs))
+	}
+
+	managerQuery, managerArgs := versionTwoSignerRecipientQuery(tx, notificationTask{
+		stage:        "approval",
+		roleKey:      "manager",
+		positionType: "MANAGER",
+		warehouseID:  &warehouseID,
+	})
+	if !strings.Contains(managerQuery, "officer.position_type IN ('MANAGER', 'MANAGER_UNIT')") {
+		t.Fatal("TUG-10 manager notification should include MANAGER_UNIT assignments")
+	}
+	if count := strings.Count(managerQuery, "?"); count != len(managerArgs) {
+		t.Fatalf("manager query has %d placeholders for %d args", count, len(managerArgs))
+	}
+}

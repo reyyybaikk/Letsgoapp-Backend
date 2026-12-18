@@ -1,0 +1,1112 @@
+<script>
+// ==========================================
+// 2. INPUT PENERIMAAN (TUG4)
+// ==========================================
+let barisTerimaCount = 0;
+let listSemuaBarang = [];
+let masterDataPenerimaan = {};
+
+function initInputPenerimaan() {
+  if (typeof showLoading === 'function') showLoading(true);
+  
+  const temp = document.getElementById('temp-InputPenerimaan').innerHTML;
+  document.getElementById('page-content').innerHTML = temp;
+  
+  document.getElementById('penerimaan-view-monitoring').style.display = 'block';
+  document.getElementById('penerimaan-view-form').style.display = 'none';
+
+  let nameToSearch = (currentUser && currentUser.user) ? currentUser.user : "";
+
+  google.script.run.withSuccessHandler(function(waitingListData) {
+    if (!waitingListData) {
+      if (typeof showLoading === 'function') showLoading(false);
+      Swal.fire('Error', 'Gagal memuat daftar antrean TUG4.', 'error');
+      return;
+    }
+
+    refreshTug4Table(waitingListData); 
+    if (typeof showLoading === 'function') showLoading(false);
+
+    google.script.run.withSuccessHandler(function(masterData) {
+      if (masterData && !masterData.error) {
+        masterDataPenerimaan = masterData;
+        listSemuaBarang = masterData.barang || [];
+      }
+    }).getMasterDataPenerimaan(nameToSearch);
+
+  }).getTug4WaitingList(); 
+}
+
+function bukaFormInput() {
+  if (typeof showLoading === 'function') showLoading(true);
+
+  if (typeof masterDataPenerimaan === 'undefined' || !masterDataPenerimaan || Object.keys(masterDataPenerimaan).length === 0) {
+    setTimeout(bukaFormInput, 200); 
+    return; 
+  }
+
+  setTimeout(() => {
+    barisTerimaCount = 0;
+    document.getElementById('container-barang-terima').innerHTML = "";
+    
+    document.getElementById('title-form-penerimaan').innerText = "Form Input TUG-3 & TUG-4";
+    const btn = document.getElementById('btn-simpan-tug4');
+    btn.innerHTML = '<i class="fas fa-save me-2"></i> SIMPAN DATA';
+    btn.onclick = function() { saveTUG4(false); }; 
+
+    document.getElementById('penerimaan-view-monitoring').style.display = 'none';
+    document.getElementById('penerimaan-view-form').style.display = 'block';
+
+    setupDropdownHeaders();
+    toggleModeKontrak();
+    tambahBarisTerima(true); 
+    document.getElementById('penerimaan-tgl').value = new Date().toISOString().split('T')[0];
+
+    if (typeof showLoading === 'function') showLoading(false);
+  }, 150);
+}
+
+function editDataTUG4(noTug) {
+  showLoading(true);
+  
+  google.script.run.withSuccessHandler(function(res) {
+    showLoading(false);
+    if (!res || res.error) {
+      Swal.fire('Error', res ? res.error : 'Gagal ambil data', 'error');
+      return;
+    }
+
+    // 1. Tampilkan Form
+    document.getElementById('penerimaan-view-monitoring').style.display = 'none';
+    document.getElementById('penerimaan-view-form').style.display = 'block';
+    document.getElementById('title-form-penerimaan').innerText = "Update Form Input TUG-3 & TUG-4: " + noTug;
+
+    // 2. CRITICAL: Panggil setupDropdownHeaders() agar list <option> terisi semua
+    // Ini memastikan dropdown Gudang, Mitra, dan Fungsi punya data untuk dipilih
+    setupDropdownHeaders();
+
+    const btn = document.getElementById('btn-simpan-tug4');
+    btn.innerHTML = '<i class="fas fa-sync me-2"></i> UPDATE DATA';
+    btn.onclick = () => { saveTUG4(true, noTug); }; 
+
+    // 3. Masukkan Data Header ke Form
+    document.getElementById('penerimaan-tgl').value = res.header.tanggal_terima || "";
+    
+    // Set Gudang (Sekarang sudah ada pilihannya karena setupDropdownHeaders di atas)
+    const gSelect = document.getElementById('penerimaan-gudang');
+    if (gSelect) gSelect.value = res.header.gudang || "";
+    
+    // Set Mitra
+    const mSelect = document.getElementById('penerimaan-mitra');
+    if (mSelect) mSelect.value = res.header.mitra || "";
+    
+    // Set Dasar Kontrak
+    document.getElementById('penerimaan-kontrak').value = res.header.kontrak || "";
+    
+    // Set Tanggal Kontrak
+    const elTglK = document.getElementById('penerimaan-tgl-kontrak');
+    if (elTglK) elTglK.value = res.header.tanggal_kontrak || "";
+
+    // Set Fungsi/Bidang
+    const fSelect = document.getElementById('penerimaan-fungsi');
+    if (fSelect) fSelect.value = res.header.fungsi || "";
+
+    // 4. Update Dropdown Pemeriksa (Dinamis berdasarkan gudang)
+    if (res.header.gudang) {
+      updatePemeriksaDropdown(res.header.gudang);
+      // Berikan sedikit delay agar list pemeriksa sempat dibuat oleh browser
+      setTimeout(() => {
+        const pSelect = document.getElementById('penerimaan-pemeriksa');
+        if (pSelect) pSelect.value = res.header.pemeriksa || "";
+        cekTombolSimpan();
+      }, 500); 
+    }
+
+    // 5. Isi Detail Barang
+    const container = document.getElementById('container-barang-terima');
+    container.innerHTML = "";
+    barisTerimaCount = 0; // Reset counter
+
+    res.details.forEach((item, index) => {
+      // index === 0 untuk baris pertama (biasanya tanpa tombol hapus)
+      tambahBarisTerima(index === 0); 
+      
+      // Counter global barisTerimaCount otomatis bertambah di dalam tambahBarisTerima()
+      const id = barisTerimaCount; 
+      
+      const inputNoItem = document.getElementById(`noitem-${id}`);
+      if (inputNoItem) {
+        inputNoItem.value = item.noItem;
+        // Panggil trigger pencarian nama barang berdasarkan No Item jika perlu
+        if (typeof handleScanQR === "function") handleScanQR(inputNoItem, id); 
+      }
+      
+      // Isi field lainnya
+      if (document.getElementById(`nama-${id}`)) document.getElementById(`nama-${id}`).value = item.nama || "";
+      if (document.getElementById(`satuan-${id}`)) document.getElementById(`satuan-${id}`).value = item.satuan || "";
+      if (document.getElementById(`qty-${id}`)) document.getElementById(`qty-${id}`).value = item.qty || 0;
+      if (document.getElementById(`harga-${id}`)) document.getElementById(`harga-${id}`).value = item.harga || 0;
+      if (document.getElementById(`ket-${id}`)) document.getElementById(`ket-${id}`).value = item.ket || "";
+    });
+
+  }).getDetailTug4(noTug); 
+}
+
+// Navigasi Kembali ke Monitoring (Klik Tombol Kembali / Selesai Simpan)
+function kembaliKeMonitoring() {
+  document.getElementById('penerimaan-view-form').style.display = 'none';
+  document.getElementById('penerimaan-view-monitoring').style.display = 'block';
+  // Refresh data list terbaru dari server
+  initInputPenerimaan(); 
+}
+
+// Fungsi Utama Toggle Mode
+function toggleModeKontrak() {
+  const modeElement = document.querySelector('input[name="modeKontrak"]:checked');
+  if (!modeElement) return;
+
+  const mode = modeElement.value;
+  const container = document.getElementById('container-kontrak');
+  let innerHTML = "";
+
+  if (mode === "KHS") {
+    innerHTML = `<label class="small fw-bold">No. Kontrak KHS <span class="text-danger">*</span></label>
+                 <select id="penerimaan-kontrak" class="form-select pro-input" onchange="handlePilihanKontrak(this.value)">
+                   <option value="">- Pilih Kontrak KHS -</option>`;
+    
+    if (masterDataPenerimaan.kontrak) {
+      // Ambil No Unik saja untuk list dropdown
+      const unik = [...new Set(masterDataPenerimaan.kontrak.map(item => item.no))];
+      unik.forEach(no => {
+        innerHTML += `<option value="${no}">${no}</option>`;
+      });
+    }
+    innerHTML += `</select>`;
+  } else {
+    innerHTML = `<label class="small fw-bold">Nomor ${mode} <span class="text-danger">*</span></label>
+                 <input type="text" id="penerimaan-kontrak" class="form-control pro-input text" 
+                  placeholder="Ketik nomor kontrak..." oninput="cekTombolSimpan()">`;
+  }
+
+  container.innerHTML = innerHTML;
+  cekTombolSimpan();
+}// Fungsi Utama Toggle Mode
+function toggleModeKontrak() {
+  const modeElement = document.querySelector('input[name="modeKontrak"]:checked');
+  if (!modeElement) return;
+
+  const mode = modeElement.value;
+  const container = document.getElementById('container-kontrak');
+  let innerHTML = "";
+
+  if (mode === "KHS") {
+    innerHTML = `<label class="small fw-bold">No. Kontrak KHS <span class="text-danger">*</span></label>
+                 <select id="penerimaan-kontrak" class="form-select pro-input" onchange="handlePilihanKontrak(this.value, 'KHS')">
+                   <option value="">- Pilih Kontrak KHS -</option>`;
+    
+    if (masterDataPenerimaan.kontrak) {
+      const unik = [...new Set(masterDataPenerimaan.kontrak.map(item => item.no))];
+      unik.forEach(no => {
+        innerHTML += `<option value="${no}">${no}</option>`;
+      });
+    }
+    innerHTML += `</select>`;
+    
+  } else if (mode === "SPK") {
+    // === MODE BARU: DROPDOWN UNTUK SPK ===
+    innerHTML = `<label class="small fw-bold">Nomor SPK <span class="text-danger">*</span></label>
+                 <select id="penerimaan-kontrak" class="form-select pro-input" onchange="handlePilihanKontrak(this.value, 'SPK')">
+                   <option value="">- Pilih Nomor SPK -</option>`;
+    
+    if (masterDataPenerimaan.spk) {
+      const unikSPK = [...new Set(masterDataPenerimaan.spk.map(item => item.no))];
+      unikSPK.forEach(no => {
+        innerHTML += `<option value="${no}">${no}</option>`;
+      });
+    }
+    innerHTML += `</select>`;
+    
+  } else {
+    // Pembelian Langsung (PL) berupa input ketik manual
+    innerHTML = `<label class="small fw-bold">Nomor ${mode} <span class="text-danger">*</span></label>
+                 <input type="text" id="penerimaan-kontrak" class="form-control pro-input text" 
+                  placeholder="Ketik nomor kontrak..." oninput="cekTombolSimpan()">`;
+  }
+
+  container.innerHTML = innerHTML;
+  cekTombolSimpan();
+}
+
+// FUNGSI AUTO-FILL DATA KONTRAK / SPK
+function handlePilihanKontrak(noKontrak, tipeMode = 'KHS') {
+  if (!noKontrak) return;
+
+  try {
+    // Pilih sumber data berdasarkan tipe mode (kontrak KHS atau spk)
+    const dataSource = (tipeMode === 'SPK') ? masterDataPenerimaan.spk : masterDataPenerimaan.kontrak;
+    
+    if (!dataSource) {
+      console.warn("Data source tidak tersedia untuk mode: " + tipeMode);
+      return;
+    }
+
+    const rowsFound = dataSource.filter(item => item.no === noKontrak);
+    
+    if (!rowsFound || rowsFound.length === 0) {
+      console.warn(`Data ${tipeMode} tidak ditemukan untuk nomor: ` + noKontrak);
+      return;
+    }
+
+    const dataHeader = rowsFound[0];
+
+    // Autofill Tanggal Kontrak / SPK
+    const elTgl = document.getElementById('penerimaan-tgl-kontrak');
+    if (elTgl) elTgl.value = dataHeader.tanggal;
+
+    // === NORMALISASI & MAPPING BIDANG ===
+    const fSelect = document.getElementById('penerimaan-fungsi');
+    if (fSelect && dataHeader.bidang) {
+      const valBidangKontrak = dataHeader.bidang.toString().toUpperCase().trim();
+      
+      const mapBidang = {
+        'DISTRIBUSI': 'DISTRIBUSI',
+        'TRANSMISI DAN GARDU INDUK': 'TRANSMISI',
+        'PELAYANAN PELANGGAN': 'PELAYANAN PELANGGAN',
+        'PEMBANGKITAN': 'PEMBANGKIT',
+        'BEYOND KWH': 'BEYOND KWH'
+      };
+
+      const targetText = mapBidang[valBidangKontrak] || valBidangKontrak;
+      
+      const opsiDitemukan = Array.from(fSelect.options).find(opt => 
+        opt.text.toUpperCase().trim() === targetText
+      );
+      
+      if (opsiDitemukan) {
+        fSelect.value = opsiDitemukan.value;
+      } else {
+        console.warn(`Gagal autofill: Bidang "${dataHeader.bidang}" tidak ditemukan di dropdown.`);
+      }
+      
+      fSelect.dispatchEvent(new Event('change'));
+    }
+
+    // Autofill Mitra / Vendor
+    const mSelect = document.getElementById('penerimaan-mitra');
+    if (mSelect) mSelect.value = dataHeader.mitra;
+
+    // Reset baris item penerimaan sebelum di-render ulang
+    const container = document.getElementById('container-barang-terima');
+    container.innerHTML = ''; 
+    barisTerimaCount = 0; 
+
+    // Render item barang hasil filter ke baris tabel form
+    rowsFound.forEach((dataBaris, index) => {
+      const isMandatory = (index === 0);
+      tambahBarisTerima(isMandatory);
+      
+      const id = barisTerimaCount;
+
+      const itemDetail = listSemuaBarang.find(b => 
+        b[1] && b[1].toString().trim() === dataBaris.noItem.toString().trim()
+      );
+
+      if (itemDetail) {
+        const elJenis = document.getElementById(`jenis-${id}`);
+        if (elJenis) {
+          elJenis.value = itemDetail[0];
+          filterNamaBarang(id); 
+        }
+
+        const elNama = document.getElementById(`nama-${id}`);
+        if (elNama) {
+          elNama.value = itemDetail[2];
+          fillDetailBarang(id); 
+        }
+
+        const elHargaSatuan = document.getElementById(`harga-satuan-${id}`);
+        if (elHargaSatuan) {
+          elHargaSatuan.value = dataBaris.hargaSatuan || 0;
+        }
+
+        const elQty = document.getElementById(`qty-${id}`);
+        if (elQty) {
+          elQty.value = dataBaris.jumlah;
+          hitungRpBarang(id); 
+        }
+      } else {
+        const elHiddenNoItem = document.getElementById(`noitem-${id}`);
+        if (elHiddenNoItem) elHiddenNoItem.value = dataBaris.noItem;
+        
+        const elHargaSatuan = document.getElementById(`harga-satuan-${id}`);
+        if (elHargaSatuan) elHargaSatuan.value = dataBaris.hargaSatuan || 0;
+        
+        console.warn("No Item " + dataBaris.noItem + " tidak ditemukan di Database Barang");
+      }
+    });
+
+  } catch (err) {
+    console.error("Error pada handlePilihanKontrak:", err);
+  }
+
+  cekTombolSimpan();
+}
+
+function setupDropdownHeaders() {
+  const gSelect = document.getElementById('penerimaan-gudang');
+  const mSelect = document.getElementById('penerimaan-mitra');
+  const fSelect = document.getElementById('penerimaan-fungsi');
+  const pSelect = document.getElementById('penerimaan-pekerjaan'); // Input baru
+  const kList = document.getElementById('list-kontrak');
+  const user = masterDataPenerimaan.user;
+  
+  // Ambil data header untuk mencari posisi kolom Pekerjaan secara dinamis
+  const headUnit = masterDataPenerimaan.unit[0].map(h => h.toString().trim());
+  const idxPekerjaan = headUnit.indexOf("Pekerjaan");
+  const idxFungsi = headUnit.indexOf("Fungsi");
+
+  // --- 1. ISI DATALIST KONTRAK ---
+  if (masterDataPenerimaan.kontrak && kList) {
+    kList.innerHTML = masterDataPenerimaan.kontrak.map(k => `<option value="${k.no}">`).join('');
+  }
+
+  // --- 2. ISI DROPDOWN FUNGSI ---
+  if (masterDataPenerimaan.unit && fSelect) {
+    let listFungsi = [...new Set(masterDataPenerimaan.unit.slice(1).map(r => r[idxFungsi]))]
+      .filter(f => f && f.toString().trim() !== "").sort();
+    fSelect.innerHTML = '<option value="">- Pilih Bidang -</option>' + 
+      listFungsi.map(f => `<option value="${f}">${f}</option>`).join('');
+  }
+
+  // --- 2b. ISI DROPDOWN PEKERJAAN (BARU) ---
+  if (masterDataPenerimaan.unit && pSelect && idxPekerjaan !== -1) {
+    let listPekerjaan = [...new Set(masterDataPenerimaan.unit.slice(1).map(r => r[idxPekerjaan]))]
+      .filter(p => p && p.toString().trim() !== "").sort();
+    pSelect.innerHTML = '<option value="">- Pilih Pekerjaan -</option>' + 
+      listPekerjaan.map(p => `<option value="${p}">${p}</option>`).join('');
+  }
+
+  // --- 3. SETUP GUDANG ---
+  let listGudangUnit = [...new Set(masterDataPenerimaan.unit.slice(1).map(r => r[0]))].filter(g => g !== "").sort();
+
+  if (user.isAdmin === true) {
+    gSelect.disabled = false;
+    gSelect.innerHTML = '<option value="">- Pilih Gudang -</option>' + 
+      listGudangUnit.map(g => `<option value="${g}">${g}</option>`).join('');
+    
+    gSelect.onchange = () => {
+      updatePemeriksaDropdown(gSelect.value);
+      const unitRow = masterDataPenerimaan.unit.find(r => r[0] === gSelect.value);
+      // Auto-fill fungsi jika gudang dipilih
+      if(unitRow && unitRow[idxFungsi]) fSelect.value = unitRow[idxFungsi]; 
+      cekTombolSimpan();
+    };
+  } else {
+    gSelect.innerHTML = `<option value="${user.gudang}">${user.gudang}</option>`;
+    gSelect.value = user.gudang;
+    gSelect.disabled = true;
+    const unitRow = masterDataPenerimaan.unit.find(r => r[0] === user.gudang);
+    if(unitRow && unitRow[idxFungsi]) fSelect.value = unitRow[idxFungsi];
+  }
+
+  // --- 4. SETUP MITRA ---
+  let listMitraMurni = masterDataPenerimaan.mitra.slice(1).map(r => r[0]).filter(m => m !== "").sort();
+  mSelect.innerHTML = '<option value="">- Pilih Mitra -</option>' + 
+    listMitraMurni.map(m => `<option value="${m}">${m}</option>`).join('');
+
+  updatePemeriksaDropdown(user.isAdmin ? gSelect.value : user.gudang);
+}
+
+function updatePemeriksaDropdown(gudangName) {
+  const pSelect = document.getElementById('penerimaan-pemeriksa');
+  if (!pSelect) return;
+  let picList = masterDataPenerimaan.pic.slice(1).filter(r => r[0] === gudangName);
+  
+  pSelect.innerHTML = '<option value="">- Pilih Pemeriksa -</option>' + 
+    picList.map(p => `<option value="${p[2]}">${p[2]}</option>`).join('');
+}
+
+function jalankanScanner(id, menu) {
+  // Kita rakit URL tanpa tanda petik untuk protokolnya
+  // 104,116,116,112,115,58,47,47 adalah kode untuk "https://"
+  var p1 = String.fromCharCode(104,116,116,112,115,58,47,47);
+  var p2 = "sofyanhartoposh-source.github.io";
+  var p3 = "/scanner-pln/";
+  var linkFull = p1 + p2 + p3;
+
+  var popup = window.open(linkFull, "ScannerPLN", "width=380,height=600,top=100,left=100");
+
+  window.onmessage = function(e) {
+    if (e.data && e.data.type === "HASIL_QR") {
+      var code = (function(t){
+        if(!t) return "";
+        return (t.indexOf('?item=') !== -1) ? t.split('?item=')[1].split('&')[0] : t.trim();
+      })(e.data.data);
+
+      if (menu === "terima") {
+        var el = document.getElementById("scan-" + id);
+        if (el) { el.value = code; if(typeof handleScanQR === "function") handleScanQR(el, id); }
+      } else {
+        if (typeof handleScanQRKeluar === "function") handleScanQRKeluar(code, id);
+      }
+      if (popup) popup.close();
+    }
+  };
+}
+
+function bukaScanner(id) { jalankanScanner(id, "terima"); }
+function bukaScannerKeluar(id) { jalankanScanner(id, "keluar"); }
+
+function normalisasiQRCode(text) {
+  // Jika input mengandung '?item=', ambil teks setelahnya
+  if (text.includes('?item=')) {
+    return text.split('?item=')[1].split('&')[0]; 
+    // split '&' berjaga-jaga jika ada parameter tambahan lain di URL
+  }
+  
+  // Jika bukan URL (misal scan kode biasa), langsung kembalikan teks asli
+  return text.trim();
+}
+
+
+function handleScanQR(el, id) {
+  // Normalisasi dulu filenya jika user input manual/paste link
+  const noItemScan = normalisasiQRCode(el.value.trim());
+  el.value = noItemScan; // Update tampilan input dengan kode yang bersih
+
+  if(!noItemScan) return;
+
+  const item = listSemuaBarang.find(r => r[1].toString() === noItemScan);
+  if (item) {
+    document.getElementById(`jenis-${id}`).value = item[0];
+    filterNamaBarang(id); 
+    document.getElementById(`nama-${id}`).value = item[2];
+    fillDetailBarang(id);
+  } else {
+    Swal.fire('Gagal!', 'No Item [' + noItemScan + '] tidak ditemukan di Database.', 'warning');
+    el.value = '';
+  }
+}
+
+function tambahBarisTerima(isMandatory = false) {
+  const jumlahBaris = document.querySelectorAll('#container-barang-terima > .row').length;
+  if (barisTerimaCount >= 100) return Swal.fire('Limit!', 'Maksimal 100 barang.', 'warning');
+  
+  barisTerimaCount++;
+  const id = barisTerimaCount;
+  
+  const html = `
+    <div id="row-terima-${id}" class="row g-2 mb-2 p-3 border rounded bg-white shadow-sm align-items-end baris-barang-terima">
+      
+      <div class="col-md-2">
+        <label class="small fw-bold"><span class="nomor-urut-terima">-</span> Scan / Jenis</label>
+        <div class="input-group">
+          <button class="btn btn-sm btn-primary" type="button" onclick="bukaScanner(${id})">
+            <i class="fas fa-qrcode"></i>
+          </button>
+          <select id="jenis-${id}" class="form-select form-select-sm" onchange="filterNamaBarang(${id})">
+            <option value="">- Jenis -</option>
+            ${getUnikJenis()}
+          </select>
+        </div>
+      </div>
+
+      <div class="col-md-3">
+        <label class="small fw-bold">Nama Barang</label>
+        <select id="nama-${id}" class="form-select form-select-sm" onchange="fillDetailBarang(${id})" disabled>
+          <option value="">- Pilih Nama -</option>
+        </select>
+      </div>
+
+      <div class="col-md-3">
+        <label class="small fw-bold">Jumlah</label>
+        <input type="number" id="qty-${id}" class="form-control form-control-sm" placeholder="0" oninput="hitungRpBarang(${id})" disabled>
+      </div>
+
+      <div class="col-md-3">
+        <label class="small fw-bold">Keterangan</label>
+        <input type="text" id="ket-${id}" class="form-control form-control-sm" placeholder="Opsional" oninput="cekTombolSimpan()" disabled>
+      </div>
+
+      <div class="col-md-1 d-flex justify-content-center">
+        ${!isMandatory ? `
+          <button type="button" class="btn btn-sm btn-danger" onclick="hapusBarisTerima(${id})">
+            <i class="fas fa-trash"></i>
+          </button>` : ''}
+      </div>
+
+      <!-- INPUT DATA YANG DI-HIDE OLEH BOS -->
+      <input type="hidden" id="noitem-${id}">
+      <input type="hidden" id="satuan-${id}">
+      <input type="hidden" id="rpbarang-${id}">
+      <input type="hidden" id="scan-${id}"> 
+      <input type="hidden" id="harga-satuan-${id}" value="0"> <!-- Tambahan Hidden Harga Satuan -->
+      <input type="hidden" id="total-harga-${id}" value="0"> <!-- Tambahan Hidden Total Harga -->
+    </div>`;
+    
+  document.getElementById('container-barang-terima').insertAdjacentHTML('beforeend', html);
+  
+  const btnSimpan = document.getElementById('btn-simpan-tug4');
+  if(btnSimpan) {
+    btnSimpan.style.width = "auto";
+    btnSimpan.style.minWidth = "250px";
+    btnSimpan.style.margin = "20px auto";
+    btnSimpan.classList.add('d-block'); 
+  }
+
+  resetNomorUrutTerima();
+  cekTombolSimpan();
+}
+
+function resetNomorUrutTerima() {
+  const semuaNomor = document.querySelectorAll('#container-barang-terima .nomor-urut-terima');
+  semuaNomor.forEach((el, index) => {
+    el.innerText = `${index + 1}. `;
+  });
+}
+
+function hapusBarisTerima(id) {
+  const row = document.getElementById(`row-terima-${id}`);
+  if (row) {
+    row.remove();
+    
+    // BARU: Reset nomor urut setelah baris dihapus
+    resetNomorUrutTerima(); 
+    cekTombolSimpan();
+  }
+}
+
+function filterNamaBarang(id) {
+  const jenisVal = document.getElementById(`jenis-${id}`).value;
+  const namaSelect = document.getElementById(`nama-${id}`);
+  
+  // Reset sequence input di bawahnya
+  namaSelect.innerHTML = '<option value="">- Pilih Nama -</option>';
+  namaSelect.disabled = !jenisVal;
+  
+  const qtyInput = document.getElementById(`qty-${id}`);
+  const ketInput = document.getElementById(`ket-${id}`);
+  qtyInput.disabled = true;
+  qtyInput.value = "";
+  ketInput.disabled = true;
+  document.getElementById(`noitem-${id}`).value = "";
+  document.getElementById(`rpbarang-${id}`).value = "";
+
+  if (jenisVal) {
+    const selectedItems = Array.from(document.querySelectorAll('[id^="noitem-"]'))
+      .filter(el => el.id !== `noitem-${id}`)
+      .map(el => el.value);
+
+    // 1. Filter berdasarkan Jenis
+    const filtered = listSemuaBarang.slice(1).filter(r => r[0] === jenisVal);
+
+    // 2. SORTIR Nama Barang (Index 2) A-Z
+    filtered.sort((a, b) => a[2].toString().toLowerCase().localeCompare(b[2].toString().toLowerCase()));
+
+    // 3. Masukkan ke dropdown
+    filtered.forEach(r => {
+      const isAlreadySelected = selectedItems.includes(r[1].toString());
+      const option = new Option(r[2] + (isAlreadySelected ? " (Terpilih)" : ""), r[2]);
+      if (isAlreadySelected) option.disabled = true;
+      namaSelect.add(option);
+    });
+  }
+  cekTombolSimpan();
+}
+
+function fillDetailBarang(id) {
+  const namaVal = document.getElementById(`nama-${id}`).value;
+  const item = listSemuaBarang.find(r => r[2] === namaVal);
+  
+  if (item) {
+    document.getElementById(`noitem-${id}`).value = item[1];
+    document.getElementById(`satuan-${id}`).value = item[3];
+    document.getElementById(`qty-${id}`).disabled = false;
+    document.getElementById(`ket-${id}`).disabled = false;
+    
+    // Simpan Harga Satuan untuk kalkulasi Rp Barang nanti saat input Jumlah
+    document.getElementById(`rpbarang-${id}`).dataset.harga = item[4] || 0;
+  }
+  cekTombolSimpan();
+}
+
+function hitungRpBarang(id) {
+  const qtyInput = document.getElementById(`qty-${id}`);
+  const qty = parseFloat(qtyInput.value) || 0;
+  
+  // Ambil harga satuan dari hidden input yang diisi oleh handlePilihanKontrak
+  const hargaSatuan = parseFloat(document.getElementById(`harga-satuan-${id}`).value) || 0;
+  
+  // Hitung Total Harga (Jumlah x Harga Satuan)
+  const total = qty * hargaSatuan;
+  
+  // Set nilainya ke hidden input total harga
+  document.getElementById(`total-harga-${id}`).value = total;
+
+  // Pertahankan juga logic lama jika script lama membutuhkannya
+  document.getElementById(`rpbarang-${id}`).value = total;
+
+  cekTombolSimpan();
+}
+
+function cekTombolSimpan() {
+  const tgl = document.getElementById('penerimaan-tgl').value;
+  const gudang = document.getElementById('penerimaan-gudang').value;
+  const mitra = document.getElementById('penerimaan-mitra').value;
+  const fungsi = document.getElementById('penerimaan-fungsi').value;
+  const pemeriksa = document.getElementById('penerimaan-pemeriksa').value;
+
+  let barangValid = true;
+  let minimalSatuBarang = false;
+
+  for (let i = 1; i <= barisTerimaCount; i++) {
+    const row = document.getElementById(`row-terima-${i}`);
+    if (row) {
+      const nama = document.getElementById(`nama-${i}`).value;
+      const qty = document.getElementById(`qty-${i}`).value;
+      
+      if (i === 1) {
+        if (!nama || !qty || qty <= 0) barangValid = false;
+        if (nama && qty > 0) minimalSatuBarang = true;
+      } else {
+        if (nama || qty) {
+          if (!nama || !qty || qty <= 0) barangValid = false;
+        }
+      }
+    }
+  }
+
+  const btn = document.getElementById('btn-simpan-tug4');
+  // Syarat Simpan: Menghapus pengecekan foto barang dan foto SJ
+  btn.disabled = !(tgl && gudang && mitra && pemeriksa && fungsi && minimalSatuBarang && barangValid);
+}
+
+function getUnikJenis() {
+  // Ambil kolom Jenis (index 0), buang yang kosong, lalu unikkan dan sortir
+  const jenisList = [...new Set(listSemuaBarang.slice(1).map(r => r[0]))]
+    .filter(j => j && j.toString().trim() !== "") // Buang baris kosong
+    .sort(); // Urutkan A-Z
+    
+  return jenisList.map(j => `<option value="${j}">${j}</option>`).join('');
+}
+
+function previewImg(input, labelId) {
+  const label = document.getElementById(labelId);
+  if (label && input.files && input.files[0]) {
+    label.innerHTML = `<i class="fas fa-check-circle"></i> OK`; 
+    cekTombolSimpan();
+  }
+}
+
+function saveTUG4(isUpdate, oldTug = null) {
+  // 1. Validasi
+  if (typeof validasiFormTUG === "function") {
+    if (!validasiFormTUG()) return;
+  }
+  const dataInput = ambilSemuaDataForm(); 
+
+  if (dataInput.items.length > 100) {
+    Swal.fire("Error", "Data barang melebihi 100 item. Mohon dikurangi.", "error");
+    return;
+  }
+
+  if (dataInput.items.length === 0) {
+    Swal.fire("Peringatan", "Minimal harus ada 1 barang yang diisi!", "warning");
+    return;
+  } 
+  const btn = document.getElementById('btn-simpan-tug4');
+  if (btn) btn.disabled = true; 
+
+  showLoading(true);
+  
+  google.script.run.withSuccessHandler(function(response) {
+    if (btn) btn.disabled = false;
+
+    if (response.success) {
+      showLoading(false);
+
+      Swal.fire({
+        title: 'Berhasil',
+        text: response.msg,
+        icon: 'success',
+        timer: 2000,
+        showConfirmButton: true,
+        confirmButtonText: 'OK'
+      }).then((result) => { 
+
+        google.script.run.syncTUG4ToPenerimaan(); 
+        kembaliKeMonitoring(); 
+      });
+
+    } else {
+      showLoading(false);
+      Swal.fire('Gagal', response.msg, 'error');
+    }
+  }).processSavePenerimaan(dataInput, isUpdate, oldTug); 
+}
+
+function ambilSemuaDataForm() {
+  const payload = {
+    "penerimaan-tgl": document.getElementById('penerimaan-tgl').value,
+    "penerimaan-gudang": document.getElementById('penerimaan-gudang').value,
+    "penerimaan-mitra": document.getElementById('penerimaan-mitra').value,
+    "penerimaan-kontrak": document.getElementById('penerimaan-kontrak').value,
+    "penerimaan-tgl-kontrak": document.getElementById('penerimaan-tgl-kontrak')?.value || "",
+    "penerimaan-pekerjaan": document.getElementById('penerimaan-pekerjaan').value,
+    "penerimaan-fungsi": document.getElementById('penerimaan-fungsi').value,
+    "penerimaan-pemeriksa": document.getElementById('penerimaan-pemeriksa').value,
+    "items": []
+  };
+
+  const rows = document.querySelectorAll('#container-barang-terima > .row'); 
+  
+  rows.forEach(row => {
+    const noItemEl = row.querySelector('input[id^="noitem-"]');
+    if (noItemEl && noItemEl.value.trim() !== "") {
+      const id = noItemEl.id.split('-')[1]; 
+      payload.items.push({
+        no: noItemEl.value,
+        nama: document.getElementById(`nama-${id}`).value,
+        satuan: document.getElementById(`satuan-${id}`)?.value || "",
+        qty: parseFloat(document.getElementById(`qty-${id}`).value) || 0,
+        harga: parseFloat(document.getElementById(`harga-satuan-${id}`)?.value) || 0, // <-- Diambil dari hidden input baru
+        total: parseFloat(document.getElementById(`total-harga-${id}`)?.value) || 0, // <-- Diambil dari hidden input baru
+        ket: document.getElementById(`ket-${id}`).value
+      });
+    }
+  });
+  return payload;
+}
+
+function refreshTug4Table() {
+    const tbody = document.getElementById('tbodyTUG4');
+    if (!tbody) return;
+
+    tbody.innerHTML = '<tr><td colspan="9" class="text-center">Memuat data pending TUG4...</td></tr>';
+
+    google.script.run.withSuccessHandler(data => {
+        tbody.innerHTML = '';
+        
+        const user = (typeof currentUser !== 'undefined') ? currentUser : null;
+        let filteredData = data;
+        
+        if (user && user.role.toLowerCase() !== 'admin') {
+            filteredData = data.filter(r => r.gudang === user.gudang);
+        }
+
+        if (!filteredData || filteredData.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="9" class="text-center">Semua data TUG4 lengkap.</td></tr>';
+            return;
+        }
+
+        let html = '';
+        filteredData.forEach(r => {
+            const isFotoBrg = r.urlFoto && r.urlFoto.includes("http");
+            const isFotoSJ  = r.urlSJ && r.urlSJ.includes("http");
+            
+            let htmlStatus = '<span class="text-muted">-</span>'; 
+            if (r.statusProses && r.statusProses !== "" && r.statusProses !== "-") {
+                htmlStatus = `
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-light text-dark border" style="font-size: 0.7rem;">${r.statusProses}</span>
+                        <button class="btn btn-xs btn-outline-success" onclick="triggerWA_Tug4('${r.noTug}', event)">
+                            <i class="fab fa-whatsapp"></i>
+                        </button>
+                    </div>`;
+            }
+
+            // Highlight background
+            let bgStyle = '';
+            if ((r.ttdPemeriksa && r.ttdApproval) && (!isFotoBrg || !isFotoSJ)) {
+                bgStyle = 'background-color: #fff3cd;';
+            }
+
+            html += `
+                <tr style="${bgStyle}">
+                    <td><small class="fw-bold">${r.noTug}</small></td>
+                    <td><small>${r.tanggal}</small></td>
+                    <td><small>${r.gudang}</small></td>
+                    <td><small>${r.mitra}</small></td>
+                    <td><small>${r.kontrak}</small></td>
+                    <td class="d-flex gap-1">
+                        <button class="btn btn-xs btn-info text-white" onclick="lihatDetailBarangTUG4('${r.noTug}')" title="Lihat Item Barang"><i class="fas fa-eye"></i> Lihat</button>
+                        <button class="btn btn-sm btn-warning" onclick="editDataTUG4('${r.noTug}')"><i class="fas fa-edit"></i> Edit</button>
+                        <button class="btn btn-xs btn-danger" onclick="hapusTug4Total('${r.noTug}')">🗑 Hapus</button>
+                    </td>
+                    <td class="text-center">
+                        ${isFotoBrg ? `<a href="${r.urlFoto}" target="_blank" class="btn btn-xs btn-success" style="border-radius:15px;">🖼️</a>` 
+                                    : `<button class="btn btn-xs btn-warning" onclick="openModalUploadFotoTerima('${r.noTug}', 'barang')" style="border-radius:15px;">📸</button>`}
+                    </td>
+                    <td class="text-center">
+                        ${isFotoSJ ? `<a href="${r.urlSJ}" target="_blank" class="btn btn-xs btn-success" style="border-radius:15px;">🖼️</a>` 
+                                  : `<button class="btn btn-xs btn-warning" onclick="openModalUploadFotoTerima('${r.noTug}', 'sj')" style="border-radius:15px;">📸</button>`}
+                    </td>
+                    <td style="min-width: 150px;">${htmlStatus}</td>
+                </tr>
+            `;
+        });
+        tbody.innerHTML = html;
+    }).getTug4WaitingList();
+}
+
+function lihatDetailBarangTUG4(noTug) {
+  // Tampilkan loading swal murni info
+  Swal.fire({
+    title: 'Memuat data item...',
+    allowOutsideClick: false,
+    didOpen: () => { Swal.showLoading(); }
+  });
+
+  // Panggil server side (.gs) untuk ambil detail items
+  google.script.run.withSuccessHandler(function(res) {
+    Swal.close();
+    if (!res || res.error) {
+      Swal.fire('Error', res ? res.error : 'Gagal mengambil detail barang.', 'error');
+      return;
+    }
+
+    // Set judul modal berdasarkan No TUG
+    document.getElementById('modalDetailTitleTUG4').innerText = "📦 Detail Items untuk No. TUG: " + noTug;
+    
+    const tbody = document.getElementById('tbodyDetailItemsTug4');
+    tbody.innerHTML = "";
+
+    // Looping item untuk dimasukkan ke tabel modal dialog
+    res.details.forEach((item, index) => {
+      const hargaSatuan = parseFloat(item.harga) || 0;
+      const totalHarga = parseFloat(item.total) || (parseFloat(item.qty) * hargaSatuan) || 0;
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td class="text-center small">${index + 1}</td>
+        <td class="small"><b>${item.nama || '-'}</b></td>
+        <td class="text-center small"><span class="badge bg-secondary">${item.noItem || '-'}</span></td>
+        <td class="text-center small">${item.satuan || '-'}</td>
+        <td class="text-center fw-bold small">${item.qty || 0}</td>
+        <td class="text-end small">${hargaSatuan.toLocaleString('id-ID')}</td>
+        <td class="text-end fw-bold small">${totalHarga.toLocaleString('id-ID')}</td>
+        <td class="small text-muted">${item.ket || '-'}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+
+    // Tampilkan modal dialog
+    document.getElementById('modalDetailBarangTug4').style.display = 'flex';
+
+  }).getDetailTug4(noTug); // Menggunakan fungsi server .gs yang sudah ada sebelumnya
+}
+
+function tutupModalDetailBarangTUG4() {
+  document.getElementById('modalDetailBarangTug4').style.display = 'none';
+}
+
+// Fungsi helper render WA (biar rapi)
+function renderKolomWA_Tug4(r) {
+    if (!r.statusWa || r.statusWa === "" || r.statusWa === "-") return '<span class="text-muted">-</span>';
+    return `
+        <div class="d-flex flex-row align-items-center gap-2">
+            <span class="badge bg-light text-dark border" style="font-size: 0.7rem;">${r.statusWa}</span>
+            <button class="btn btn-xs btn-outline-success" onclick="triggerWA_Tug4('${r.noTug}', event)">
+                <i class="fab fa-whatsapp"></i>
+            </button>
+        </div>`;
+}
+
+function triggerWA_Tug4(noTug, e) {
+    // 1. Ambil event dan tombol
+    const event = e || window.event;
+    const btn = event ? event.currentTarget : null;
+    
+    // 2. BACKUP LOGIC: Jika noTug undefined, coba ambil dari button context
+    // Ini jaga-jaga kalau render kolomnya ada yang miss
+    if (!noTug && btn) {
+        // Mencari noTug dari fungsi hapus atau atribut lain jika ada
+        console.warn("noTug undefined, mencoba recovery...");
+    }
+
+    if (!noTug) {
+        Swal.fire('Error', 'ID Baris tidak terbaca. Silahkan refresh halaman.', 'error');
+        return;
+    }
+
+    const originalText = btn ? btn.innerHTML : '<i class="fab fa-whatsapp"></i>';
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    }
+
+    Swal.fire({
+        title: 'Mengirim WA...',
+        text: 'Menyiapkan notifikasi TUG4 untuk Baris ' + noTug,
+        allowOutsideClick: false,
+        didOpen: () => { Swal.showLoading(); }
+    });
+
+    google.script.run
+        .withSuccessHandler((res) => {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+            Swal.fire({
+                icon: 'success',
+                title: 'WA Terkirim!',
+                text: 'Notifikasi TUG4 Baris ' + noTug + ' berhasil dikirim.',
+                confirmButtonColor: '#0059b3'
+            });
+            // Panggil fungsi refresh yang ada di aplikasi boss
+            if (typeof refreshTug4Table === "function") refreshTug4Table();
+        })
+        .withFailureHandler((err) => {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+            Swal.fire({ icon: 'error', title: 'Gagal', text: err.message });
+        })
+        .triggerPesanTUG4(String(noTug)); // Memastikan terkirim sebagai angka ke GAS
+}
+
+// 1. Deklarasikan variabel global di paling atas
+let blobFotoTerima = null;
+
+// 2. Samakan nama fungsi dengan HTML: openModalUploadFotoTerima
+window.openModalUploadFotoTerima = (noTug, jenis) => {
+    const noTugInput = document.getElementById('fotoRowIdTerima');
+    
+    if (noTugInput) {
+        // Kita simpan noTug yang asli dari tabel ke sini
+        noTugInput.value = noTug; 
+        // Kita simpan jenisnya di atribut data supaya gampang diambil
+        noTugInput.setAttribute('data-jenis', jenis);
+    }
+
+    // Reset Modal
+    document.getElementById('imgPreviewTerima').style.display = 'none';
+    document.getElementById('imgPreviewTerima').src = "";
+    document.getElementById('namaFileTerima').innerText = "Belum ada foto terpilih";
+    blobFotoTerima = null; 
+
+    // Update Judul dinamis
+    const title = document.getElementById('modalTitleTerima');
+    if (title) {
+        title.innerText = (jenis === 'barang') ? "📸 Upload Foto Barang" : "📸 Upload Foto Surat Jalan";
+    }
+
+    document.getElementById('modalUploadFotoTerima').style.display = 'flex';
+};
+
+// 2. Fungsi Preview saat user milih gambar di modal
+window.previewFotoTerima = (input) => {
+    const file = input.files[0];
+    if (!file) return;
+
+    document.getElementById('namaFileTerima').innerText = file.name;
+    blobFotoTerima = file; // Simpan file object-nya
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        const img = document.getElementById('imgPreviewTerima');
+        img.src = e.target.result;
+        img.style.display = 'block';
+    };
+    reader.readAsDataURL(file);
+};
+
+// 3. Fungsi Simpan Foto (PENTING: Memindahkan file dari modal ke input tersembunyi)
+window.simpanFotoTerima = () => {
+    const elFotoRow = document.getElementById('fotoRowIdTerima');
+    if (!elFotoRow) return;
+
+    const noTug = elFotoRow.value; // Nomor TUG target
+    const jenis = elFotoRow.getAttribute('data-jenis'); // 'barang' atau 'sj'
+
+    if (!blobFotoTerima) {
+        Swal.fire("Peringatan", "Ambil atau pilih foto dulu!", "warning");
+        return;
+    }
+
+    Swal.fire({ title: 'Mengompres & Mengupload Foto...', didOpen: () => Swal.showLoading(), allowOutsideClick: false });
+
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        const img = new Image();
+        img.onload = function() {
+            // --- PROSES KOMPRESI GAMBAR DI BROWSER ---
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+
+            // Batasi resolusi maksimal lebar/tinggi 1200px (Sangat tajam untuk dokumen & hemat data)
+            const MAX_WIDTH = 1200;
+            const MAX_HEIGHT = 1200;
+
+            if (width > height) {
+                if (width > MAX_WIDTH) {
+                    height *= MAX_WIDTH / width;
+                    width = MAX_WIDTH;
+                }
+            } else {
+                if (height > MAX_HEIGHT) {
+                    width *= MAX_HEIGHT / height;
+                    height = MAX_HEIGHT;
+                }
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, width, height);
+
+            // Kompres dengan format JPEG kualitas 75%
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.75);
+            const base64Data = dataUrl.split(',')[1];
+
+            const fileObj = {
+                data: base64Data,
+                mimeType: 'image/jpeg',
+                fileName: "TUG4_" + noTug + "_" + jenis.toUpperCase() + ".jpg" // Nama file rapi berdasarkan No TUG
+            };
+
+            // Kirim ke Google Apps Script backend
+            google.script.run
+                .withSuccessHandler(res => {
+                    google.script.run.syncTUG4ToPenerimaan();
+                    Swal.fire("Berhasil", "Foto TUG telah diperbarui untuk semua item terkait!", "success");
+                    closeModalFotoTerima();
+                    if(typeof refreshTug4Table === 'function') refreshTug4Table();
+                })
+                .withFailureHandler(err => {
+                    Swal.fire("Gagal", err.toString(), "error");
+                })
+                .uploadFotoPenerimaan(noTug, fileObj, jenis);
+        };
+        img.src = e.target.result;
+    };
+    reader.readAsDataURL(blobFotoTerima);
+};
+
+// 4. Fungsi Tutup Modal
+window.closeModalFotoTerima = () => {
+    document.getElementById('modalUploadFotoTerima').style.display = 'none';
+};
+
+// --- HAPUS TOTAL ---
+window.hapusTug4Total = (noTug) => {
+    Swal.fire({
+        title: "Hapus Full TUG4?",
+        text: `Data ${noTug} akan dihapus dari sistem!`,
+        icon: "error",
+        showCancelButton: true
+    }).then((res) => {
+        if (res.isConfirmed) {
+            google.script.run.withSuccessHandler(msg => {
+                google.script.run.syncTUG4ToPenerimaan();
+                Swal.fire("Terhapus", msg, "success");
+                refreshTug4Table();
+            }).hapusTug4TotalGS(noTug);
+        }
+    });
+};
+
+</script>

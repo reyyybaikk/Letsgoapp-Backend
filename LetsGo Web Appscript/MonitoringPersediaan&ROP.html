@@ -1,0 +1,391 @@
+<script>
+// ==========================================
+// 7. MENU PERSEDIAAN
+// ==========================================
+let currentPersediaanData = [];
+let sortDirPs = {};
+
+// Gunakan variabel global yang sudah ada di login
+function getCurrentUser() {
+  const savedUser = localStorage.getItem('letsgo_session');
+  if (savedUser) {
+    const data = JSON.parse(savedUser);
+    return {
+      role: (data.role || "").toLowerCase(),
+      unit: data.gudang || ""
+    };
+  }
+  return { role: "user", unit: "" };
+}
+
+function initPersediaan() {
+  const user = getCurrentUser();
+  
+  // Gunakan setTimeout sedikit agar template HTML sempat merender ke DOM
+  setTimeout(() => {
+    const adminWrapper = document.getElementById('admin-unit-wrapper');
+    const labelGudang = document.getElementById('label-gudang');
+    const searchBox = document.getElementById('ps-search-box');
+
+    if (searchBox) searchBox.value = "";
+
+    if (user.role === 'admin') {
+      if (adminWrapper) adminWrapper.classList.remove('d-none');
+      if (labelGudang) labelGudang.classList.add('d-none');
+      loadUnitOptions();
+    } else {
+      if (adminWrapper) adminWrapper.classList.add('d-none');
+      if (labelGudang) {
+        labelGudang.classList.remove('d-none');
+        labelGudang.innerText = user.unit;
+      }
+      loadPersediaanData();
+    }
+  }, 100);
+}
+
+function loadPersediaanData() {
+  const user = getCurrentUser();
+  const selectEl = document.getElementById('select-unit-persediaan');
+  const selectUnit = selectEl ? selectEl.value : "";
+  
+  // Tentukan unit target
+  const targetUnit = (user.role === 'admin') ? selectUnit : user.unit;
+
+  if (!targetUnit) {
+    console.log("Pilih unit dulu!");
+    return;
+  }
+
+  showLoading(true);
+  google.script.run.withSuccessHandler(data => {
+    showLoading(false);
+    if (!data || data.error) {
+      renderPersediaanTable([]);
+      return;
+    }
+    currentPersediaanData = data;
+    renderPersediaanTable(data);
+  }).getPersediaan(targetUnit);
+}
+
+// Fungsi untuk ambil daftar unit dari sheet User Manager buat dropdown Admin
+function loadUnitOptions() {
+  google.script.run.withSuccessHandler(units => {
+    const select = document.getElementById('select-unit-persediaan');
+    select.innerHTML = '<option value="">-- Pilih Unit/Gudang --</option>';
+    units.forEach(unit => {
+      if(unit) select.innerHTML += `<option value="${unit}">${unit}</option>`;
+    });
+  }).getUnitList();
+}
+
+function renderPersediaanTable(data) {
+  const tbody = document.getElementById('ps-table-body');
+  const tfoot = document.getElementById('ps-table-foot');
+  const thead = document.getElementById('ps-table-head');
+  
+  tbody.innerHTML = "";
+  tfoot.innerHTML = "";
+
+  // Header dengan fungsi Sort
+  thead.innerHTML = `
+    <tr>
+      <th>NO</th>
+      <th onclick="sortPs('jenis')" style="cursor:pointer">JENIS <i class="fas fa-sort fa-xs"></i></th>
+      <th onclick="sortPs('itemNo')" style="cursor:pointer">ITEM NO <i class="fas fa-sort fa-xs"></i></th>
+      <th onclick="sortPs('deskripsi')" style="cursor:pointer">ITEM DESCRIPTION <i class="fas fa-sort fa-xs"></i></th>
+      <th>SATUAN</th>
+      <th class="text-center">STOK AWAL</th>
+      <th class="text-center">PENERIMAAN</th>
+      <th class="text-center">PEMAKAIAN</th>
+      <th class="text-center">KE UNIT LAIN</th>
+      <th class="text-center">STOK AKHIR</th>
+      <th class="text-end" onclick="sortPs('rpTotal')" style="cursor:pointer">RP STOK AKHIR <i class="fas fa-sort fa-xs"></i></th>
+    </tr>
+  `;
+
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="11" class="text-center py-5">Data tidak ditemukan!</td></tr>';
+    return;
+  }
+
+  // Inisialisasi variabel total
+  let totals = { awal: 0, masuk: 0, keluar: 0, unit: 0, akhir: 0, rp: 0 };
+
+  data.forEach((row, index) => {
+    totals.awal += row.awal;
+    totals.masuk += row.masuk;
+    totals.keluar += row.keluar;
+    totals.unit += row.keUnit;
+    totals.akhir += row.akhir;
+    totals.rp += row.rpTotal;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="text-center">${index + 1}</td>
+      <td>${row.jenis}</td>
+      <td>${row.itemNo}</td>
+      <td style="white-space: normal; min-width: 250px;">${row.deskripsi}</td>
+      <td class="text-center">${row.satuan}</td>
+      <td class="text-center">${row.awal.toLocaleString('id-ID')}</td>
+      <td class="text-center text-success">${row.masuk.toLocaleString('id-ID')}</td>
+      <td class="text-center text-danger">${row.keluar.toLocaleString('id-ID')}</td>
+      <td class="text-center">${row.keUnit.toLocaleString('id-ID')}</td>
+      <td class="text-center fw-bold">${row.akhir.toLocaleString('id-ID')}</td>
+      <td class="text-end">Rp ${row.rpTotal.toLocaleString('id-ID')}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  // Footer untuk TOTAL
+  tfoot.innerHTML = `
+    <tr>
+      <td colspan="5" class="text-end">TOTAL KESELURUHAN</td>
+      <td class="text-center">${totals.awal.toLocaleString('id-ID')}</td>
+      <td class="text-center">${totals.masuk.toLocaleString('id-ID')}</td>
+      <td class="text-center">${totals.keluar.toLocaleString('id-ID')}</td>
+      <td class="text-center">${totals.unit.toLocaleString('id-ID')}</td>
+      <td class="text-center">${totals.akhir.toLocaleString('id-ID')}</td>
+      <td class="text-end">Rp ${totals.rp.toLocaleString('id-ID')}</td>
+    </tr>
+  `;
+}
+
+function searchPersediaan() {
+  const kw = document.getElementById('ps-search-box').value.toLowerCase();
+  const filtered = currentPersediaanData.filter(item => {
+    return Object.values(item).some(val => String(val).toLowerCase().includes(kw));
+  });
+  renderPersediaanTable(filtered);
+}
+
+function sortPs(key) {
+  sortDirPs[key] = !sortDirPs[key];
+  const sorted = [...currentPersediaanData].sort((a, b) => {
+    let vA = a[key] || ""; let vB = b[key] || "";
+    return typeof vA === 'string' ? (sortDirPs[key] ? vA.localeCompare(vB) : vB.localeCompare(vA)) : (sortDirPs[key] ? vA - vB : vB - vA);
+  });
+  renderPersediaanTable(sorted);
+}
+
+function exportPersediaanExcel() {
+  // 1. Pastikan nama variabelnya benar: currentPersediaanData
+  if (!currentPersediaanData || currentPersediaanData.length === 0) {
+    return Swal.fire('Data Kosong', 'Tunggu data dimuat!', 'warning');
+  }
+
+  Swal.fire({ 
+    title: 'Menyiapkan File...', 
+    didOpen: () => { Swal.showLoading() }, 
+    allowOutsideClick: false 
+  });
+
+  setTimeout(() => {
+    try {
+      // 2. Ganti currentData jadi currentPersediaanData
+      const dataToExport = currentPersediaanData.map(item => ({
+        "ITEM DESCRIPTION": item.deskripsi,
+        "SATUAN": item.satuan,
+        "STOCK AWAL": item.awal,
+        "PENERIMAAN": item.masuk,
+        "PEMAKAIAN": item.keluar,
+        "KE UNIT LAIN": item.keUnit,
+        "STOCK AKHIR": item.akhir,
+        "HARGA SATUAN": item.harga || 0, // Tambahkan fallback jika harga kosong
+        "TOTAL RUPIAH": item.rpTotal // Gunakan properti rpTotal sesuai fungsi renderTable
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(dataToExport);
+      
+      // Auto-width logic
+      const colWidths = Object.keys(dataToExport[0]).map(key => {
+        let maxLen = key.toString().length;
+        dataToExport.forEach(row => {
+          const val = row[key] ? row[key].toString() : "";
+          if (val.length > maxLen) maxLen = val.length;
+        });
+        return { width: maxLen > 50 ? 50 : maxLen + 2 };
+      });
+      ws['!cols'] = colWidths;
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Persediaan");
+      XLSX.writeFile(wb, `Laporan_Persediaan_${new Date().getTime()}.xlsx`);
+      
+      Swal.fire({ icon: 'success', title: 'Export Berhasil', timer: 2000 });
+    } catch (e) { 
+      console.error(e);
+      Swal.fire('Error', 'Gagal membuat file: ' + e.message, 'error'); 
+    }
+  }, 500);
+}
+
+// ==========================================
+// 8. MENU RENCANA PENGADAAN
+// ==========================================
+let currentRPData = [];
+let sortDirRP = {};
+
+function initRencanaPengadaan() {
+  const user = getCurrentUser();
+  
+  setTimeout(() => {
+    const adminWrapper = document.getElementById('admin-rp-wrapper');
+    const labelGudang = document.getElementById('label-gudang-rp');
+    const searchBox = document.getElementById('rp-search-box');
+
+    if (searchBox) searchBox.value = "";
+
+    if (user.role === 'admin') {
+      if (adminWrapper) adminWrapper.classList.remove('d-none');
+      if (labelGudang) labelGudang.classList.add('d-none');
+      loadRPUnitOptions(); 
+    } else {
+      if (adminWrapper) adminWrapper.classList.add('d-none');
+      if (labelGudang) {
+        labelGudang.classList.remove('d-none');
+        labelGudang.innerText = user.unit;
+      }
+      loadRPData();
+    }
+  }, 100);
+}
+
+function loadRPUnitOptions() {
+  google.script.run.withSuccessHandler(units => {
+    const select = document.getElementById('select-unit-rp');
+    if (!select) return;
+    select.innerHTML = '<option value="">-- Pilih Unit/Gudang --</option>';
+    units.forEach(unit => {
+      if(unit) select.innerHTML += `<option value="${unit}">${unit}</option>`;
+    });
+  }).getUnitList();
+}
+
+function loadRPData() {
+  const user = getCurrentUser();
+  const selectEl = document.getElementById('select-unit-rp');
+  const selectUnit = selectEl ? selectEl.value : "";
+  const targetUnit = (user.role === 'admin') ? selectUnit : user.unit;
+
+  if (!targetUnit) return;
+
+  showLoading(true);
+  google.script.run.withSuccessHandler(data => {
+    showLoading(false);
+    if (!data || data.error) {
+      renderRPTable([]);
+      return;
+    }
+    currentRPData = data;
+    renderRPTable(data);
+  }).getRencanaPengadaan(targetUnit);
+}
+
+function renderRPTable(data) {
+  const tbody = document.getElementById('rp-table-body');
+  const tfoot = document.getElementById('rp-table-foot');
+  const thead = document.getElementById('rp-table-head');
+  
+  tbody.innerHTML = "";
+  tfoot.innerHTML = "";
+
+  thead.innerHTML = `
+    <tr>
+      <th>NO</th>
+      <th onclick="sortRP('deskripsi')" style="cursor:pointer">ITEM DESCRIPTION <i class="fas fa-sort fa-xs"></i></th>
+      <th class="text-center">STOCK AKHIR</th>
+      <th class="text-center">RATA2 PEMAKAIAN</th>
+      <th class="text-center">SAFETY STOCK</th>
+      <th>KETERANGAN</th>
+      <th class="text-center">PENGAJUAN</th>
+      <th class="text-end" onclick="sortRP('rpPengajuan')" style="cursor:pointer">RP. PENGAJUAN <i class="fas fa-sort fa-xs"></i></th>
+    </tr>
+  `;
+
+  if (!data || data.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" class="text-center py-5">Data tidak ditemukan!</td></tr>';
+    return;
+  }
+
+  let totals = { qty: 0, rp: 0 };
+
+  data.forEach((row, index) => {
+    totals.qty += row.pengajuan;
+    totals.rp += row.rpPengajuan;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="text-center">${index + 1}</td>
+      <td style="white-space: normal; min-width: 250px;">${row.deskripsi}</td>
+      <td class="text-center">${row.akhir.toLocaleString('id-ID')}</td>
+      <td class="text-center">${row.rata2.toLocaleString('id-ID')}</td>
+      <td class="text-center">${row.safety.toLocaleString('id-ID')}</td>
+      <td>${row.ket || '-'}</td>
+      <td class="text-center fw-bold">${row.pengajuan.toLocaleString('id-ID')}</td>
+      <td class="text-end">Rp ${row.rpPengajuan.toLocaleString('id-ID')}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  tfoot.innerHTML = `
+    <tr>
+      <td colspan="6" class="text-end">TOTAL RENCANA PENGADAAN</td>
+      <td class="text-center">${totals.qty.toLocaleString('id-ID')}</td>
+      <td class="text-end">Rp ${totals.rp.toLocaleString('id-ID')}</td>
+    </tr>
+  `;
+}
+
+function searchRP() {
+  const kw = document.getElementById('rp-search-box').value.toLowerCase();
+  const filtered = currentRPData.filter(item => {
+    return Object.values(item).some(val => String(val).toLowerCase().includes(kw));
+  });
+  renderRPTable(filtered);
+}
+
+function sortRP(key) {
+  sortDirRP[key] = !sortDirRP[key];
+  const sorted = [...currentRPData].sort((a, b) => {
+    let vA = a[key] || ""; let vB = b[key] || "";
+    return typeof vA === 'string' ? (sortDirRP[key] ? vA.localeCompare(vB) : vB.localeCompare(vA)) : (sortDirRP[key] ? vA - vB : vB - vA);
+  });
+  renderRPTable(sorted);
+}
+
+function exportRPExcel() {
+  if (!currentRPData || currentRPData.length === 0) {
+    return Swal.fire('Data Kosong', 'Tidak ada data rencana pengadaan!', 'warning');
+  }
+
+  Swal.fire({ title: 'Menyiapkan File...', didOpen: () => { Swal.showLoading() } });
+
+  setTimeout(() => {
+    try {
+      const dataToExport = currentRPData.map(item => ({
+        "ITEM DESCRIPTION": item.deskripsi,
+        "STOCK AKHIR": item.akhir,
+        "RATA2 PEMAKAIAN": item.rata2,
+        "SAFETY STOCK": item.safety,
+        "KETERANGAN": item.ket || '-',
+        "PENGAJUAN (QTY)": item.pengajuan,
+        "RP. PENGAJUAN (TOTAL)": item.rpPengajuan
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(dataToExport);
+      // ... (Logika colWidths sama dengan di atas)
+      ws['!cols'] = Object.keys(dataToExport[0]).map(key => ({ 
+        width: Math.min(50, Math.max(key.length, ...dataToExport.map(r => r[key]?.toString().length || 0))) 
+      }));
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Rencana Pengadaan");
+      XLSX.writeFile(wb, `RP_Export_${new Date().getTime()}.xlsx`);
+      Swal.fire({ icon: 'success', title: 'Export Berhasil', timer: 2000 });
+    } catch (e) { Swal.fire('Error', e.message, 'error'); }
+  }, 500);
+}
+
+</script>

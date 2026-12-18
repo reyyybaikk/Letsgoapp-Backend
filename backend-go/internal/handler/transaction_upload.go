@@ -192,7 +192,8 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 			return
 		}
 	case "recipient":
-		if !claims.HasRole("pic_gudang") {
+		if !claims.HasRole("pic_gudang") &&
+			!(tx.DocType == "TUG10_RETURN" && claims.HasRole("lapangan")) {
 			c.JSON(http.StatusForbidden, gin.H{
 				"success": false,
 				"message": "Akses ditolak: Hanya PIC Gudang yang berhak menandatangani Penerima TUG-3/4.",
@@ -211,21 +212,28 @@ func (h *TransactionHandler) UploadSignature(c *gin.Context) {
 	if tx.DocType == "TUG9_PEMAKAIAN" {
 		c.JSON(http.StatusConflict, gin.H{
 			"success": false,
-			"message": "TUG-9 menggunakan konfirmasi tanda tangan QR tanpa unggahan gambar.",
+			"message": "TUG-9 menggunakan konfirmasi digital tanpa gambar; QR verifikasi unik tiap tanda tangan dibuat saat PDF diterbitkan.",
 		})
 		return
 	}
 	if isTUG8VersionTwo(&tx) {
 		c.JSON(http.StatusConflict, gin.H{
 			"success": false,
-			"message": "TUG-8 versi baru menggunakan konfirmasi tanda tangan digital tanpa unggahan gambar.",
+			"message": "TUG-8 versi baru menggunakan konfirmasi digital tanpa gambar; QR verifikasi unik tiap tanda tangan dibuat saat PDF diterbitkan.",
 		})
 		return
 	}
 	if isTUG34VersionTwo(&tx) {
 		c.JSON(http.StatusConflict, gin.H{
 			"success": false,
-			"message": "TUG 3/4 versi baru menggunakan konfirmasi tanda tangan digital tanpa unggahan gambar.",
+			"message": "TUG 3/4 versi baru menggunakan konfirmasi digital tanpa gambar; QR verifikasi unik tiap tanda tangan dibuat saat PDF diterbitkan.",
+		})
+		return
+	}
+	if tx.DocType == "TUG10_RETURN" {
+		c.JSON(http.StatusConflict, gin.H{
+			"success": false,
+			"message": "TUG 10 menggunakan konfirmasi tanda tangan digital tanpa gambar. QR unik untuk memverifikasi setiap tanda tangan dibuat saat PDF diterbitkan.",
 		})
 		return
 	}
@@ -365,13 +373,11 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 		}
 		return
 	}
-	isTug9 := tx.DocType == "TUG9_PEMAKAIAN"
-	isTug8 := tx.DocType == "TUG8_MUTASI_KELUAR"
-	isTug34 := tx.DocType == "TUG3_4_PENERIMAAN"
+	isTug10 := tx.DocType == "TUG10_RETURN"
 	isTug9V2 := isTUG9VersionTwo(&tx)
 	isTug8V2 := isTUG8VersionTwo(&tx)
 	isTug34V2 := isTUG34VersionTwo(&tx)
-	if !isTug9 && !isTug8 && !isTug34 {
+	if !supportsDigitalSignature(&tx) {
 		c.JSON(http.StatusConflict, gin.H{"success": false, "message": "Konfirmasi tanda tangan digital tidak tersedia untuk alur dokumen ini."})
 		return
 	}
@@ -453,6 +459,8 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 	}
 	function := "record_transaction_signature"
 	switch {
+	case isTUG10VersionTwo(&tx):
+		function = "record_tug10_signature"
 	case isTug9V2:
 		function = "record_tug9_signature"
 	case isTug8V2:
@@ -524,7 +532,7 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 		}
 		invalidateAfterWrite()
 		h.reconcileSignerNotifications(txUUID)
-		message := "Tanda tangan terakhir tercatat dan PDF final dengan QR verifikasi telah diterbitkan."
+		message := "Tanda tangan terakhir tercatat dan PDF final dengan QR verifikasi unik per tanda tangan telah diterbitkan."
 		if isTug34V2 {
 			message = "Persetujuan final tercatat dan PDF TUG-3 telah diterbitkan. Tanda tangan TUG-4 kini dapat dilengkapi."
 		}
@@ -537,9 +545,13 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 		return
 	}
 
+	message := "Konfirmasi tanda tangan tercatat atas nama akun yang login."
+	if isTug10 {
+		message = "Tanda tangan digital TUG 10 berhasil dicatat; QR unik untuk verifikasi akan disertakan pada PDF final."
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"message": "Konfirmasi tanda tangan tercatat atas nama akun yang login.",
+		"message": message,
 		"stage":   stage,
 	})
 }
@@ -576,6 +588,18 @@ func tug34SignerAssignmentMessage(stage string) string {
 
 func isFinalSignatureStage(tx *model.Transaction, stage string) bool {
 	return (isTUG9VersionTwo(tx) || isTUG8VersionTwo(tx) || isTUG34VersionTwo(tx)) && stage == "approval"
+}
+
+func supportsDigitalSignature(tx *model.Transaction) bool {
+	if tx == nil {
+		return false
+	}
+	switch tx.DocType {
+	case "TUG9_PEMAKAIAN", "TUG8_MUTASI_KELUAR", "TUG3_4_PENERIMAAN", "TUG10_RETURN":
+		return true
+	default:
+		return false
+	}
 }
 
 func signerAccountName(claims *utils.JWTClaims) string {
@@ -770,6 +794,15 @@ func (h *TransactionHandler) UpdateTransaction(c *gin.Context) {
 	changes := body
 	if nested, ok := body["changes"].(map[string]interface{}); ok {
 		changes = nested
+	}
+	if isTUG10VersionTwo(&tx) &&
+		(tx.SigInspectorURL != nil || tx.SigWarehouseHeadURL != nil) &&
+		(changes["inspector_name"] != nil || changes["recipient_name"] != nil) {
+		c.JSON(http.StatusConflict, gin.H{
+			"success": false,
+			"message": "Penugasan Penerima/Pemeriksa tidak dapat diubah setelah tanda tangan TUG-10 mulai dicatat.",
+		})
+		return
 	}
 
 	filtered := map[string]interface{}{}

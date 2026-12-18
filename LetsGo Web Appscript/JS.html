@@ -1,0 +1,451 @@
+<script>
+let currentUser = {};
+let sidebarTimer;
+
+// --- INITIALIZE APP ---
+document.addEventListener('DOMContentLoaded', function() {
+  // Langsung cek tanpa tunda
+  checkSession();
+});
+
+function checkSession() {
+  const savedUser = localStorage.getItem('letsgo_session');
+  
+  if (savedUser) {
+    try {
+      currentUser = JSON.parse(savedUser);
+      showMainApp();
+    } catch (e) {
+      console.error("Session Error", e);
+      showLoginPage();
+    }
+  } else {
+    showLoginPage();
+  }
+}
+
+function showLoginPage() {
+  document.getElementById('login-container').style.display = 'block';
+  document.getElementById('main-app').style.display = 'none';
+  if(document.getElementById('loading-overlay')) showLoading(false);
+}
+
+function loginPro() {
+  const user = document.getElementById('user-input').value;
+  const pass = document.getElementById('pass-input').value;
+
+  if (!user || !pass) {
+    return Swal.fire('Oops!', 'User dan Password wajib diisi', 'warning');
+  }
+
+  showLoading(true);
+  google.script.run.withSuccessHandler(function(res) {
+    showLoading(false);
+    if (res.success) {
+      currentUser = res.data;
+      localStorage.setItem('letsgo_session', JSON.stringify(res.data));
+      Swal.fire({
+        icon: 'success',
+        title: 'Berhasil!',
+        text: 'Selamat Datang ' + res.data.user,
+        timer: 1500,
+        showConfirmButton: false
+      }).then(() => {
+        showMainApp();
+      });
+    } else {
+      Swal.fire('Gagal!', res.msg, 'error');
+    }
+  }).checkLogin(user, pass);
+}
+
+function showMainApp() {
+  document.getElementById('login-container').style.display = 'none';
+  document.getElementById('main-app').style.display = 'block';
+  
+  // Update Header Info
+  if(document.getElementById('display-user')) document.getElementById('display-user').innerText = currentUser.user;
+  if(document.getElementById('display-role')) document.getElementById('display-role').innerText = currentUser.role;
+
+  // Tampilkan menu Admin jika role adalah admin
+  const adminMenu = document.getElementById('admin-menu-section');
+  if (adminMenu) {
+    adminMenu.style.display = (currentUser.role.toLowerCase() === 'admin') ? 'block' : 'none';
+  }
+
+  loadPage('Dashboard');
+  startSidebarTimer();
+}
+
+// ==========================================
+// SIDEBAR LOGIC
+// ==========================================
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('active');
+}
+
+function startSidebarTimer() {
+  clearSidebarTimer();
+  sidebarTimer = setTimeout(() => {
+    const sb = document.getElementById('sidebar');
+    if (sb && sb.classList.contains('active')) {
+      sb.classList.remove('active');
+    }
+  }, 3000); 
+}
+
+function clearSidebarTimer() {
+  if (sidebarTimer) clearTimeout(sidebarTimer);
+}
+
+function loadPage(pageName) {
+  const container = document.getElementById('page-content');
+  if (!container) return;
+
+  const templateId = 'temp-' + (pageName.includes('MasterData') ? 'MasterData' : pageName);
+  const template = document.getElementById(templateId);
+
+  if (template) {
+    container.innerHTML = template.innerHTML;
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar) sidebar.classList.remove('active');
+
+    if (pageName === 'Dashboard') {
+      if (typeof loadDashboard === 'function') loadDashboard();
+    }
+    else if (pageName === 'InputPenerimaan') {
+      if (typeof initInputPenerimaan === 'function') initInputPenerimaan();
+    }
+    else if (pageName === 'InputReturn') {
+      if (typeof initInputReturn === 'function') initInputReturn();
+    }
+    else if (pageName === 'InputPemakaian') {
+      if (typeof initInputPemakaian === 'function') initInputPemakaian();
+    }
+    else if (pageName === 'InputTUG8') {
+      if (typeof initInputTUG8 === 'function') initInputTUG8();
+    }
+    else if (pageName === 'Permintaan') {
+      if (typeof initPermintaan === 'function') initPermintaan();
+    }
+    else if (pageName === 'Penerimaan') {
+      if (typeof initPenerimaan === 'function') initPenerimaan();
+    }
+    else if (pageName === 'Pengembalian') {
+      if (typeof initPengembalian === 'function') initPengembalian();
+    }
+    else if (pageName === 'Pemakaian') {
+      if (typeof initPemakaian === 'function') initPemakaian();
+    }
+    else if (pageName === 'Transfer Antar Gudang') {
+      if (typeof initTUG8 === 'function') initTUG8();
+    }
+    else if (pageName === 'Persediaan') {
+      if (typeof initPersediaan === 'function') initPersediaan();
+    }
+    else if (pageName === 'AlatKerjaAPD') {
+      if (typeof initAlatKerjaAPD === 'function') initAlatKerjaAPD();
+    }
+    else if (pageName === 'RencanaPengadaan') {
+      if (typeof initRencanaPengadaan === 'function') initRencanaPengadaan();
+    }
+    else if (pageName === 'StokOpname') {
+      if (typeof initStokOpname === 'function') initStokOpname();
+    }
+    else if (pageName === 'CetakMandiri') {
+      if (typeof initCetakMandiri === 'function') initCetakMandiri();
+    }
+    else if (pageName.includes('MasterData')) {
+      if (typeof initMasterData === 'function') initMasterData(pageName);
+    }
+    else if (pageName === 'GantiPassword') {
+      if (typeof openModalGantiPassword === 'function') openModalGantiPassword();
+    }
+  } else {
+    console.error("Template tidak ditemukan: " + templateId);
+  }
+}
+
+function showLoading(status) {
+  const loader = document.getElementById('loading-overlay');
+  if(loader) loader.style.display = status ? 'flex' : 'none';
+}
+
+function logoutConfirm() {
+  Swal.fire({
+    title: 'Logout?',
+    text: "Anda akan keluar dari aplikasi",
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonColor: '#00529b',
+    cancelButtonColor: '#d33',
+    confirmButtonText: 'Ya, Keluar!'
+  }).then((result) => {
+    if (result.isConfirmed) {
+      // 1. Hapus Session
+      localStorage.removeItem('letsgo_session');
+      currentUser = {};
+      
+      // 2. Switch Tampilan (Ganti location.reload() yang bikin blank)
+      document.getElementById('main-app').style.display = 'none';
+      document.getElementById('login-container').style.display = 'block';
+      
+      // 3. Reset Sidebar & Form
+      document.getElementById('user-input').value = '';
+      document.getElementById('pass-input').value = '';
+      const sb = document.getElementById('sidebar');
+      if (sb) sb.classList.remove('active');
+    }
+  });
+}
+
+// ==========================================
+// 9. STOK OPNAME
+// ==========================================
+function initStokOpname(){
+  showLoading(true);
+  var u = (currentUser && currentUser.user) ? currentUser.user : "";
+  google.script.run.withSuccessHandler(function(r){
+    showLoading(false);
+    var s = document.getElementById('so-select-gudang');
+    if(!s) return;
+    document.getElementById('so-tgl').valueAsDate = new Date();
+    if(r.user.isAdmin === true){
+      var g = [...new Set(r.unit.slice(1).map(function(x){return x[0]}))];
+      s.innerHTML = '<option value="">- Pilih Gudang -</option>' + g.map(function(i){return '<option value="'+i+'">'+i+'</option>'}).join('');
+      s.disabled = false;
+    } else {
+      s.innerHTML = '<option value="'+r.user.gudang+'">'+r.user.gudang+'</option>';
+      s.value = r.user.gudang;
+      s.disabled = true;
+    }
+  }).getMasterDataPenerimaan(u);
+}
+
+function downloadTemplateSO() {
+  Swal.fire({
+    title: 'Menyiapkan Template...',
+    text: 'Menghilangkan formula agar jadi teks bersih',
+    allowOutsideClick: false,
+    didOpen: () => { Swal.showLoading(); }
+  });
+
+  google.script.run.withSuccessHandler(function(res) {
+    Swal.close();
+    if (res.success) {
+      window.open(res.url, '_blank');
+    } else {
+      console.error("[Template SO Error]:", res.msg);
+      Swal.fire('Gagal!', 'Tidak bisa buat template: ' + res.msg, 'error');
+    }
+  }).generateCleanTemplateSO();
+}
+
+function prosesUploadSO(){
+  var fInput = document.getElementById('so-file');
+  var gVal = document.getElementById('so-select-gudang').value;
+  var tVal = document.getElementById('so-tgl').value;
+  
+  if(!fInput.files[0] || !gVal || !tVal){
+    console.warn("[Upload SO Warning] Input belum lengkap:", { file: fInput.files[0], gudang: gVal, tgl: tVal });
+    return Swal.fire('Oops!', 'Lengkapi data dulu!', 'warning');
+  }
+  
+  Swal.fire({title:'Memproses...', didOpen:function(){Swal.showLoading()}});
+  var reader = new FileReader();
+  
+  reader.onload = function(e){
+    console.log("[Upload SO] File berhasil dibaca oleh FileReader");
+    var b = new Uint8Array(e.target.result);
+    var wb = XLSX.read(b, {type:'array'});
+    var d = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+    
+    // LOG BROWSER: Cek hasil parse JSON dari XLSX
+    console.log("[Upload SO] Total baris parsed dari Excel:", d.length);
+    console.log("[Upload SO] Sampel Baris Pertama dari Excel:", d[0]);
+    console.log("[Upload SO] Key/Header yang terbaca di Excel:", d[0] ? Object.keys(d[0]) : "KOSONG");
+
+    google.script.run.withSuccessHandler(function(res){
+      Swal.close();
+      console.log("[Upload SO] Respon dari server:", res);
+      if(res.success){
+        Swal.fire('Berhasil!', 'Stok Opname tersimpan', 'success');
+        fInput.value = '';
+      } else {
+        console.error("[Upload SO Error Server]:", res.msg);
+        Swal.fire('Gagal!', res.msg, 'error');
+      }
+    }).simpanStokOpnameServer(d, gVal, tVal);
+  };
+  
+  reader.onerror = function(ex){
+    console.error("[Upload SO FileReader Error]:", ex);
+  };
+  
+  reader.readAsArrayBuffer(fInput.files[0]);
+}
+
+// ==========================================
+// 10. MASTER DATA MANAGEMENT (CRUD)
+// ==========================================
+let currentMasterData = [];
+let currentSubPage = "";
+
+const masterConfig = {
+  "UserManager": { title: "User Manager", sheet: "User Manager", cols: ["User", "Password", "Role", "Akses", "Gudang"] },
+  "DataBarang": { title: "Data Barang", sheet: "Database Barang", cols: ["Jenis", "No Item", "Item Description", "Satuan", "Harga Satuan"] },
+  "DataManager": { title: "Data Manager", sheet: "Database Manager", cols: ["Unit", "Project", "Manager", "Jabatan"] },
+  "DataUnit": { title: "Data Unit", sheet: "Database Unit", cols: ["Gudang", "Unit"] },
+  "DataMitra": { title: "Data Mitra", sheet: "Database Mitra", cols: ["Mitra"] }
+};
+
+function initMasterData(pageName) {
+  currentSubPage = pageName.replace('MasterData-', '');
+  const conf = masterConfig[currentSubPage];
+  
+  document.getElementById('master-title').innerText = conf.title;
+  document.getElementById('master-btn-container').innerHTML = 
+    `<button class="btn btn-primary" onclick="openMasterModal()"><i class="fas fa-plus"></i> Tambah ${conf.title}</button>`;
+  
+  loadMasterData();
+}
+
+function loadMasterData() {
+  const conf = masterConfig[currentSubPage];
+  showLoading(true);
+  google.script.run.withSuccessHandler(data => {
+    showLoading(false);
+    currentMasterData = data;
+    renderMasterTable(data);
+  }).getMasterData(conf.sheet, conf.cols);
+}
+
+function renderMasterTable(data) {
+  const conf = masterConfig[currentSubPage];
+  const thead = document.getElementById('master-table-head');
+  const tbody = document.getElementById('master-table-body');
+  
+  thead.innerHTML = `<tr>${conf.cols.map(c => `<th>${c.toUpperCase()}</th>`).join('')}<th class="text-center">ACTION</th></tr>`;
+  
+  if (!data || data.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${conf.cols.length + 1}" class="text-center py-5">Data tidak ditemukan!</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = data.map((row, idx) => `
+    <tr>
+      ${row.map((cell, cIdx) => {
+        const isHarga = conf.cols[cIdx].includes("Harga");
+        return `<td>${isHarga ? 'Rp ' + Number(cell).toLocaleString('id-ID') : cell}</td>`;
+      }).join('')}
+      <td class="text-center">
+        <button class="btn btn-sm btn-warning me-1" onclick="openMasterModal(${idx + 2}, ${JSON.stringify(row).replace(/"/g, '&quot;')})">Update</button>
+        ${currentSubPage === 'UserManager' ? `<button class="btn btn-sm btn-danger" onclick="deleteUserRow('${row[0]}')">Hapus</button>` : ''}
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function openMasterModal(rowNum = null, existingData = null) {
+  const conf = masterConfig[currentSubPage];
+  let html = '<div class="text-start">';
+  
+  for (let i = 0; i < conf.cols.length; i++) {
+    const label = conf.cols[i];
+    const val = existingData ? existingData[i] : '';
+    
+    if (["Jenis", "Satuan", "Unit", "Project", "Gudang"].includes(label)) {
+      const options = await new Promise(res => google.script.run.withSuccessHandler(res).getUniqueValues(conf.sheet, i));
+      html += `<label class="small fw-bold">${label}</label>
+               <select id="mdl-${i}" class="form-select mb-2">
+                 ${options.map(o => `<option value="${o}" ${o==val?'selected':''}>${o}</option>`).join('')}
+               </select>`;
+    } else {
+      html += `<label class="small fw-bold">${label}</label>
+               <input type="${label.includes('Harga')?'number':'text'}" id="mdl-${i}" class="form-control mb-2" value="${val}">`;
+    }
+  }
+  html += '</div>';
+
+  Swal.fire({
+    title: conf.title,
+    html: html,
+    showCancelButton: true,
+    confirmButtonText: 'Simpan',
+    preConfirm: () => conf.cols.map((_, i) => document.getElementById(`mdl-${i}`).value)
+  }).then(res => {
+    if (res.isConfirmed) {
+      showLoading(true);
+      google.script.run.withSuccessHandler(() => {
+        Swal.fire('Berhasil', 'Data tersimpan', 'success');
+        loadMasterData();
+      }).saveMasterData(conf.sheet, res.value, rowNum);
+    }
+  });
+}
+
+function searchMaster() {
+  const kw = document.getElementById('master-search-box').value.toLowerCase();
+  const filtered = currentMasterData.filter(r => r.some(c => String(c).toLowerCase().includes(kw)));
+  renderMasterTable(filtered);
+}
+
+function deleteUserRow(user) {
+  Swal.fire({ title: 'Hapus User?', text: user, icon: 'warning', showCancelButton: true }).then(res => {
+    if (res.isConfirmed) {
+      google.script.run.withSuccessHandler(() => loadMasterData()).deleteRowGeneric("User Manager", user);
+    }
+  });
+}
+
+// ==========================================
+// 11. GANTI PASSWORD
+// ==========================================
+async function openModalGantiPassword() {
+  const user = getCurrentUser(); // Mengambil session login
+  
+  const { value: formValues } = await Swal.fire({
+    title: 'Ganti Password User',
+    html: `
+      <div class="text-start">
+        <label class="small fw-bold">User</label>
+        <input id="swal-user" class="form-control mb-2" value="${user.role === 'admin' ? 'Admin' : user.unit}" readonly>
+        
+        <label class="small fw-bold">Gudang</label>
+        <input id="swal-gudang" class="form-control mb-2" value="${user.unit || 'Pusat'}" readonly>
+        
+        <label class="small fw-bold">Password Baru</label>
+        <input type="password" id="swal-password" class="form-control mb-2" placeholder="Ketik password baru...">
+      </div>
+    `,
+    focusConfirm: false,
+    showCancelButton: true,
+    confirmButtonText: 'Simpan Perubahan',
+    preConfirm: () => {
+      const newPass = document.getElementById('swal-password').value;
+      if (!newPass) {
+        Swal.showValidationMessage('Password baru tidak boleh kosong!');
+      }
+      return {
+        user: document.getElementById('swal-user').value,
+        gudang: document.getElementById('swal-gudang').value,
+        password: newPass
+      };
+    }
+  });
+
+  if (formValues) {
+    showLoading(true);
+    google.script.run.withSuccessHandler(res => {
+      showLoading(false);
+      if (res.success) {
+        Swal.fire('Berhasil!', 'Password telah diperbarui di sheet User Manager.', 'success');
+      } else {
+        Swal.fire('Gagal', res.message, 'error');
+      }
+    }).updatePasswordDirect(formValues);
+  }
+}
+
+</script>

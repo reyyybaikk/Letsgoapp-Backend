@@ -376,6 +376,8 @@ func verificationStageLabel(stage string) string {
 		return "Kepala Gudang"
 	case "inspector":
 		return "Pemeriksaan"
+	case "verification":
+		return "Verifikasi"
 	case "recipient":
 		return "Penerimaan"
 	case "approval":

@@ -1,0 +1,263 @@
+<script>
+// ==========================================
+// 1. DASHBOARD LOGIC
+// ==========================================
+function loadDashboard() {
+  const el = document.getElementById('page-content');
+  if (!el) return;
+
+  el.innerHTML = '<div class="p-5 text-center"><div class="spinner-border text-primary"></div><br>Sedang menyelaraskan data unit...</div>';
+
+  google.script.run.withSuccessHandler(function(unitsFromSheet) {
+    if (!unitsFromSheet || unitsFromSheet.length === 0) {
+      el.innerHTML = '<div class="alert alert-danger">Data di Sheet "Database Tikor" tidak terbaca!</div>';
+      return;
+    }
+
+    const gudangSummaries = unitsFromSheet.filter(u => u.type === 'Gudang');
+    const ulpList = unitsFromSheet.filter(u => u.type === 'ULP');
+
+    el.innerHTML = `
+      <h4 class="fw-bold mb-4 color-primary"><i class="fas fa-map-marked-alt me-2"></i> Dashboard</h4>
+      
+      <div class="row mb-3">
+        <div class="col-12">
+          <div class="card border-3d shadow-3d overflow-hidden">
+            <div id="map" style="height: 450px; width: 100%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-2 mb-3" id="unit-summaries-container">
+        <div class="col-12 text-center small text-muted">Mengambil data stok gudang...</div>
+      </div>
+
+      <div class="card-header bg-light p-2">
+        <div class="row g-1 align-items-center">
+          <div class="col-md-4 col-4">
+            <select id="filterBulanDashboard" class="form-select form-select-sm" style="font-size:11px;">
+              <option value="all">Semua Bulan</option>
+              <option value="1">Januari</option>
+              <option value="2">Februari</option>
+              <option value="3">Maret</option>
+              <option value="4">April</option>
+              <option value="5">Mei</option>
+              <option value="6">Juni</option>
+              <option value="7">Juli</option>
+              <option value="8">Agustus</option>
+              <option value="9">September</option>
+              <option value="10">Oktober</option>
+              <option value="11">November</option>
+              <option value="12">Desember</option>
+            </select>
+          </div>
+          
+          <div class="col-md-4 col-4">
+            <select id="filterKategoriDashboard" class="form-select form-select-sm" style="font-size:11px;">
+              <option value="all">Semua Kategori</option>
+              <option value="Alat Kerja">Alat Kerja</option>
+              <option value="Material">Material</option>
+              <option value="Sparepart">Sparepart</option>
+            </select>
+          </div>
+          
+          <div class="col-md-4 col-4">
+            <button class="btn btn-primary btn-sm w-100" onclick="recalculateDashboard()" style="font-size:11px; white-space: nowrap;">
+              <i class="fas fa-filter me-1"></i> Terapkan
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="col-12">
+          <div class="card border-3d shadow-3d">
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center border-bottom">
+              <span><i class="fas fa-bolt me-2 text-warning"></i> Pemakaian Tiap ULP</span>
+              <small class="text-muted" style="font-size:10px;">(Total Rupiah)</small>
+            </div>
+            <div class="card-body p-0">
+              <div id="ulp-Pemakaian-list" class="list-group list-group-flush">
+                ${ulpList.map(u => `
+                  <div class="list-group-item d-flex justify-content-between align-items-center p-3 list-3d-item" 
+                       onclick="zoomToUnit('${u.name}')" style="cursor:pointer;">
+                    <div>
+                      <div class="fw-bold mb-0" style="font-size: 13px;">${u.name}</div>
+                      <small class="text-muted" style="font-size: 10px;">Klik untuk lihat di peta</small>
+                    </div>
+                    <div class="text-end" id="ulp-${u.name.replace(/\s/g, '-').toLowerCase()}-rp">
+                      <div class="text-muted small" style="font-size: 11px;">Memuat...</div>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    renderDashboardLogic(unitsFromSheet, gudangSummaries);
+  }).getTikorData();
+}
+
+window.recalculateDashboard = () => {
+    const bln = document.getElementById('filterBulanDashboard').value;
+    const ktg = document.getElementById('filterKategoriDashboard').value;
+    
+    // Tampilkan loading kecil di setiap baris ULP
+    window.currentUnits.filter(u => u.type === 'ULP').forEach(u => {
+        const idPrefix = u.name.replace(/\s/g, '-').toLowerCase();
+        const el = document.getElementById(`ulp-${idPrefix}-rp`);
+        if (el) el.innerHTML = '<div class="spinner-border spinner-border-sm text-muted"></div>';
+        
+        // Panggil kembali data dengan filter baru
+        google.script.run.withSuccessHandler(res => {
+            if(!el || !res) return;
+            el.innerHTML = `
+              <div style="color:#1a1a1a; font-weight:700; font-size: 13px;">${(res.unit || 0).toLocaleString()} item</div>
+              <div style="font-size:11px; color: #dc3545;">${formatRupiah(res.rupiah || 0)}</div>`;
+        }).getDataPemakaianPerUnit(u.name, bln, ktg);
+    });
+};
+
+function renderDashboardLogic(units, gudangSummaries) {
+  // 1. Bersihkan peta lama jika ada (Cegah Memory Leak)
+  if (window.currentMap) {
+    window.currentMap.remove();
+    window.currentMap = null;
+  }
+
+  // 2. Inisialisasi Peta Baru
+  const map = L.map('map').setView([-2.5, 114.5], 7);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+  const markerObjects = [];
+
+  const cardContainer = document.getElementById('unit-summaries-container');
+  if (!cardContainer) return; // Guard clause jika container utama tidak ada
+  
+  cardContainer.innerHTML = ''; 
+
+  // 3. Render Skeleton/Frame Card Gudang
+  units.forEach(u => {
+    const idPrefix = u.name.replace(/\s/g, '-').toLowerCase();
+    if (u.type === 'Gudang') {
+      cardContainer.innerHTML += `
+      <div class="col-6 col-md-4 mb-3">
+        <div id="${idPrefix}-card" class="card h-100 card-3d" onclick="zoomToUnit('${u.name}')" style="cursor:pointer;">
+          <div class="card-body p-3">
+            <div class="d-flex align-items-center mb-3">
+              <div class="indicator-3d"></div>
+              <div class="fw-bold text-dark text-truncate" style="font-size: 11px; letter-spacing: 0.3px;">${u.name.toUpperCase()}</div>
+            </div>
+            <div class="row g-0 mb-2" style="font-size: 10px;">
+              <div class="col-6 text-muted">Awal</div><div class="col-6 text-end fw-bold" id="${idPrefix}-awal-unit">0</div>
+              <div class="col-6 text-muted">Terima</div><div class="col-6 text-end fw-bold text-success" id="${idPrefix}-terima-unit">0</div>
+              <div class="col-6 text-muted">Keluar</div><div class="col-6 text-end fw-bold text-danger" id="${idPrefix}-keluar-unit">0</div>
+            </div>
+            <div class="pt-2 mt-2 border-top d-flex justify-content-between align-items-end">
+              <div>
+                <small class="text-muted d-block" style="font-size: 8px; font-weight: 600;">STOK AKHIR</small>
+                <span class="fw-bold text-dark" style="font-size: 16px;" id="${idPrefix}-akhir-unit">0</span>
+              </div>
+              <div class="text-end">
+                <span class="badge badge-3d" id="${idPrefix}-akhir-rp">Rp 0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }
+  });
+
+  // 4. Ambil Data Detail (Async)
+  units.forEach(u => {
+    const idPrefix = u.name.replace(/\s/g, '-').toLowerCase();
+    const isGudangUtama = u.name === 'PLN Nusa Daya UP Kalimantan 2';
+    const m = L.marker(u.coord, { title: u.name }).addTo(map);
+    markerObjects.push({name: u.name, marker: m});
+
+    if (u.type === 'Gudang') {
+      google.script.run.withSuccessHandler(res => {
+        // --- PINTU DARURAT GUDANG ---
+        const elCek = document.getElementById(`${idPrefix}-akhir-unit`);
+        if (!elCek || !res) return; // Berhenti jika user sudah pindah menu
+
+        document.getElementById(`${idPrefix}-awal-unit`).innerText = (res.awal || 0).toLocaleString();
+        document.getElementById(`${idPrefix}-terima-unit`).innerText = (res.terima || 0).toLocaleString();
+        document.getElementById(`${idPrefix}-keluar-unit`).innerText = (res.keluar || 0).toLocaleString();
+        document.getElementById(`${idPrefix}-akhir-unit`).innerText = (res.akhir || 0).toLocaleString();
+        
+        const elRp = document.getElementById(`${idPrefix}-akhir-rp`);
+        if(elRp) elRp.innerText = formatRupiah(res.rpAkhir || 0);
+
+        const unitType = isGudangUtama ? 'TOTAL' : 'UNIT LAYANAN';
+        m.bindPopup(`
+          <div style="font-size: 0.85em; min-width: 250px; color: #333;">
+            <div style="font-weight:700; border-bottom:1px solid #aaa; margin-bottom:5px;">🏠 ${u.name}</div>
+            <table style="width:100%; border-collapse:collapse;">
+              <tr style="background:#f8f9fa;"><td>Stok Akhir</td><td align="right"><b>${res.akhir.toLocaleString()}</b></td></tr>
+              <tr><td>Nilai Rupiah</td><td align="right">${formatRupiah(res.rpAkhir)}</td></tr>
+            </table>
+          </div>
+        `, { autoPan: false });
+
+      }).getLaporanStokSummaryByUnit(u.name);
+    } else {
+      // Saat pertama kali buka dashboard, kirim filter "all" agar tidak error
+      google.script.run.withSuccessHandler(res => {
+        const elRp = document.getElementById(`ulp-${idPrefix}-rp`);
+        if(!elRp || !res) return;
+
+        elRp.innerHTML = `
+          <div style="color:#1a1a1a; font-weight:700; font-size: 13px;">${(res.unit || 0).toLocaleString()} item</div>
+          <div style="font-size:11px; color: #dc3545;">${formatRupiah(res.rupiah || 0)}</div>`;
+        
+        m.bindPopup(`
+          <div style="font-size: 0.85em; min-width: 200px;">
+            <div style="font-weight:700; border-bottom:1px solid #aaa; margin-bottom:5px;">⚡ ${u.name}</div>
+            <div>Pemakaian: <b>${(res.unit || 0).toLocaleString()} item</b></div>
+            <div style="color:red;">Total: ${formatRupiah(res.rupiah || 0)}</div>
+          </div>
+        `, { autoPan: false });
+      }).getDataPemakaianPerUnit(u.name, "all", "all"); // <-- Tambahkan "all", "all" di sini
+    }
+  });
+
+  // 5. Fix Glitch Peta di HP/Laptop
+  setTimeout(() => { 
+    if(map) map.invalidateSize(); 
+  }, 600);
+
+  // Simpan ke Global agar bisa diakses fungsi zoomToUnit
+  window.currentMap = map;
+  window.currentMarkers = markerObjects;
+  window.currentUnits = units;
+}
+
+function zoomToUnit(name) {
+  const unit = window.currentUnits.find(u => u.name === name);
+  const mObj = window.currentMarkers.find(m => m.name === name);
+  
+  if(unit && mObj) {
+    const zoomLevel = 14;
+    const map = window.currentMap;
+    const targetPoint = map.project(unit.coord, zoomLevel);
+    targetPoint.y -= 90; 
+    const targetLatLng = map.unproject(targetPoint, zoomLevel);
+
+    map.setView(targetLatLng, zoomLevel);
+    mObj.marker.openPopup();
+    document.getElementById('map').scrollIntoView({behavior: 'smooth'});
+  }
+}
+
+function formatRupiah(angka) {
+  return new Intl.NumberFormat('id-ID', { 
+    style: 'currency', 
+    currency: 'IDR', 
+    minimumFractionDigits: 0 
+  }).format(angka);
+}
+
+</script>

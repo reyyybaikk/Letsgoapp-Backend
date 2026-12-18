@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <?!= include('CSS'); ?>
+  </head>
+  <body>
+
+    <div id="reader" style="display:none"></div>
+
+    <div id="loading-overlay">
+      <img src="https://lh3.googleusercontent.com/d/1wqtjbDix71nc0j2b6vX2PLgpn81o9w7f" class="petir-3d-fading">
+      <div class="mt-3 fw-bold text-white">Sedang Memproses...</div>
+    </div>
+
+    <div id="login-container" style="display:none;">
+      <div id="login-screen" class="container-fluid d-flex justify-content-center align-items-center" style="min-height:100vh;">
+        <div class="login-card p-4 shadow-lg text-center" style="background:white; border-radius:20px; max-width:400px; width:100%;">
+          <img src="https://drive.google.com/thumbnail?id=18lCKD9AV_K0bMvsTsLe4LVN1fMRj-ayT&w500" height="360" alt="Logo PLN">
+          <hr>
+          <div class="text-start">
+            <div class="mb-3">
+              <label class="form-label fw-bold">Username</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="fas fa-user"></i></span>
+                <input type="text" id="user-input" class="form-control pro-input" placeholder="Masukkan User" onkeypress="if(event.key === 'Enter') loginPro()">
+              </div>
+            </div>
+            <div class="mb-4">
+              <label class="form-label fw-bold">Password</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="fas fa-lock"></i></span>
+                <input type="password" id="pass-input" class="form-control pro-input" placeholder="Masukkan Password" onkeypress="if(event.key === 'Enter') loginPro()">
+              </div>
+            </div>
+            <button class="btn btn-primary-pro w-100 py-3 mb-2" onclick="loginPro()" style="background:#00529b; color:white; border-radius:10px;">
+              <i class="fas fa-sign-in-alt me-2"></i> LOGIN
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="main-app" style="display:none;">
+      
+      <header id="header-app">
+        <div class="d-flex align-items-center w-100">
+          <div class="logo-area">
+            <button class="btn btn-3d-toggle" onclick="toggleSidebar()" title="Menu Utama">
+              <i class="fas fa-bars fa-lg"></i>
+            </button>
+            <img src="https://drive.google.com/thumbnail?id=1mVyRYK7VWvy2f4OrjlbdlHEDMjNjDgmJ&sz=w500" height="40" class="ms-2 d-none d-md-inline">
+          </div>
+          
+          <div class="header-content text-center">
+            <h5 class="header-title">LETS GO</h5>
+            <div class="header-subtitle d-none d-md-block">Logistik Efisien Terintegrasi & Solutif Berbasis Gudang Online</div>
+          </div>
+          
+          <div class="user-area d-flex align-items-center justify-content-end">
+            <i class="fas fa-bell fa-lg text-muted me-4" style="cursor:pointer;"></i>
+
+            <div class="dropdown">
+              <div class="d-flex align-items-center dropdown-toggle no-caret" role="button" id="userDropdown" data-bs-toggle="dropdown" aria-expanded="false" style="cursor:pointer;">
+                
+                <div class="avatar-circle">
+                  <i class="fas fa-user-circle fa-2x text-primary"></i>
+                </div>
+
+                <div class="text-start ms-3 d-none d-md-block">
+                  <span class="fw-bold d-block small" id="display-user" style="line-height: 1;">User Name</span>
+                  <span class="badge bg-light text-dark border mt-1" style="font-size: 10px; padding: 2px 6px;" id="display-role">Role</span>
+                </div>
+                
+              </div>
+              
+              <ul class="dropdown-menu dropdown-menu-end shadow border-0 mt-2" aria-labelledby="userDropdown">
+                <li class="px-3 py-2 border-bottom d-md-none">
+                  <p class="small fw-bold mb-0" id="display-user-mobile">User Name</p>
+                </li>
+                <li>
+                  <a class="dropdown-item py-2" style="cursor:pointer" onclick="openModalGantiPassword()">
+                    <i class="fas fa-key me-2 text-muted"></i> Ganti Password
+                  </a>
+                </li>
+                <li><hr class="dropdown-divider"></li>
+                <li>
+                  <a class="dropdown-item py-2 text-danger" style="cursor:pointer" onclick="logoutConfirm()">
+                    <i class="fas fa-sign-out-alt me-2"></i> Logout
+                  </a>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <nav id="sidebar" onmouseenter="clearSidebarTimer()" onmouseleave="startSidebarTimer()">
+        <div class="px-4 py-3 border-bottom mb-2 text-center">
+          <p class="small fw-bold mt-2 mb-0">MENU NAVIGASI</p>
+        </div>
+        
+        <div class="menu-list overflow-auto" style="max-height: 80vh;">
+          <div class="menu-section">
+            <a class="menu-item active" style="cursor:pointer" onclick="loadPage('Dashboard')">
+              <i class="fas fa-chart-line"></i> <span>Dashboard</span>
+            </a>
+
+            <p class="px-4 small text-muted fw-bold mt-3 mb-1">Transaksi Gudang</p>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('InputPenerimaan')">
+              <i class="fas fa-file-import"></i> <span>Penerimaan</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('InputReturn')">
+              <i class="fas fa-undo-alt"></i> <span>Pengembalian</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('InputPemakaian')">
+              <i class="fas fa-file-export"></i> <span>Pemakaian</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('InputTUG8')">
+              <i class="fas fa-exchange-alt"></i> <span>Transfer/Mutasi</span>
+            </a>
+          </div>
+
+          <hr class="mx-3 my-3">
+
+          <div class="menu-section">
+            <p class="px-4 small text-muted fw-bold mb-1">Monitoring</p>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('Permintaan')">
+              <i class="fas fa-clipboard-list"></i> <span>Permintaan</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('Penerimaan')">
+              <i class="fas fa-box-open"></i> <span>Penerimaan</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('Pengembalian')">
+              <i class="fas fa-undo-alt"></i> <span>Pengembalian</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('Pemakaian')">
+              <i class="fas fa-truck-loading"></i> <span>Pemakaian</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('Transfer Antar Gudang')">
+              <i class="fas fa-exchange-alt"></i> <span>Transfer/Mutasi</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('Persediaan')">
+              <i class="fas fa-warehouse"></i> <span>Persediaan</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('AlatKerjaAPD')">
+              <i class="fas fa-shield-alt"></i> <span>Alker/APD Petugas</span>
+            </a>
+          </div>
+
+          <hr class="mx-3 my-3">
+
+          <div class="menu-section">
+            <p class="px-4 small text-muted fw-bold mb-1">Stock Management</p>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('RencanaPengadaan')">
+              <i class="fas fa-calculator"></i> <span>Reorder Point</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('StokOpname')">
+              <i class="fas fa-tasks"></i> <span>Stok Opname</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('CetakMandiri')">
+              <i class="fas fa-qrcode"></i> <span>QR Code</span>
+            </a>
+          </div>
+
+          <hr class="mx-3 my-3">
+
+          <div class="menu-section mb-4">
+            <p class="px-4 small text-muted fw-bold mb-1">Master Data</p>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('MasterData-UserManager')">
+              <i class="fas fa-users-cog"></i> <span>User Manager</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('MasterData-DataBarang')">
+              <i class="fas fa-boxes"></i> <span>Data Barang</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('MasterData-DataManager')">
+              <i class="fas fa-user-tie"></i> <span>Data Manager</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('MasterData-DataUnit')">
+              <i class="fas fa-map-marker-alt"></i> <span>Data Unit</span>
+            </a>
+            <a class="menu-item" style="cursor:pointer" onclick="loadPage('MasterData-DataMitra')">
+              <i class="fas fa-handshake"></i> <span>Data Mitra</span>
+            </a>
+          </div>
+        </div>
+      </nav>
+
+      <main id="content-area">
+        <div id="page-content" class="container-fluid pb-5">
+           </div>
+      </main>
+
+    </div>
+
+    <div id="template-storage" style="display:none;">
+
+      <div id="temp-Dashboard">
+        <div class="row g-3">
+          <div class="col-12">
+            <div class="card border-0 shadow-sm">
+              <div class="card-header bg-white fw-bold">
+                <i class="fas fa-map-marked-alt me-2 text-primary"></i> Monitoring Sebaran Unit
+              </div>
+              <div class="card-body p-0">
+                <div id="map" style="height: 400px; width: 100%; border-radius: 0 0 12px 12px;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-12">
+            <div class="row g-2" id="unit-summaries-container">
+              <div class="col-12 text-center p-3 text-muted">Memuat data gudang...</div>
+            </div>
+          </div>
+
+          <div class="col-12">
+            <div class="card border-0 shadow-sm">
+              <div class="card-header bg-white fw-bold">
+                <i class="fas fa-truck-loading me-2 text-danger"></i> Pemakaian ULP (Rupiah)
+              </div>
+              <div class="card-body p-0">
+                <div class="row g-0" id="ulp-pemakaian-list">
+                  </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="temp-InputPenerimaan">
+        <!-- HALAMAN 1: MONITORING & TOMBOL INPUT UTAMA -->
+        <div id="penerimaan-view-monitoring">
+          <div class="card border-0 shadow-sm p-4">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+              <h4 class="fw-bold color-primary"><i class="fas fa-truck-loading me-2"></i> List TUG-3 & TUG-4 Pending Item</h4>
+              <button class="btn btn-primary btn-lg shadow" onclick="bukaFormInput()">
+                <i class="fas fa-plus-circle me-2"></i> Input Penerimaan
+              </button>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table table-hover border">
+                <thead class="bg-light">
+                  <tr>
+                    <th>No TUG4</th>
+                    <th>Tanggal</th>
+                    <th>Gudang</th>
+                    <th>Mitra</th>
+                    <th>No. Kontrak</th>
+                    <th>Aksi</th>
+                    <th>Foto Barang</th>
+                    <th>Foto SJ</th>
+                    <th>Status Proses</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyTUG4"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-center mt-3">
+            <button class="btn btn-outline-secondary btn-sm" onclick="refreshTug4Table()">
+              <i class="fas fa-sync-alt me-1"></i> Refresh
+            </button>
+          </div>
+        </div>
+
+        <!-- HALAMAN 2: FORM INPUT/EDIT (Hidden by Default) -->
+        <div id="penerimaan-view-form" style="display:none;">
+          <div class="card border-0 shadow-sm p-4">
+            <div class="d-flex align-items-center mb-4">
+              <button class="btn btn-sm btn-outline-secondary me-3" onclick="kembaliKeMonitoring()">
+                <i class="fas fa-arrow-left"></i> Kembali
+              </button>
+              <h4 class="fw-bold mb-0 color-primary" id="title-form-penerimaan">Form Input TUG-3 & TUG-4</h4>
+            </div>
+            
+            <!-- Isi Form (Radio modeKontrak, Header, Container Barang dll pindahkan ke sini) -->
+            <div class="alert alert-light border mb-4 shadow-inner">
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="modeKontrak" id="mPL" value="PL" checked onchange="toggleModeKontrak()">
+                <label class="form-check-label fw-bold" for="mPL">Pembelian Langsung</label>
+              </div>
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="modeKontrak" id="mKHS" value="KHS" onchange="toggleModeKontrak()">
+                <label class="form-check-label fw-bold" for="mKHS">Pengadaan KHS</label>
+              </div>
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="modeKontrak" id="mSPK" value="SPK" onchange="toggleModeKontrak()">
+                <label class="form-check-label fw-bold" for="mSPK">Pengadaan SPK</label>
+              </div>
+            </div>
+
+            <!-- ... (Gunakan kode form Anda yang lama di sini) ... -->
+            <div class="row g-3 mb-4 p-3 bg-light rounded shadow-inner">
+              <!-- Bagian Baris 1 -->
+              <div class="col-md-3">
+                <label class="small fw-bold" for="penerimaan-tgl">Tanggal Terima</label>
+                <input type="date" id="penerimaan-tgl" class="form-control pro-input" onchange="cekTombolSimpan()">
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold" for="penerimaan-gudang">Diterima Di Gudang</label>
+                <select id="penerimaan-gudang" class="form-select pro-input"></select>
+              </div>
+              <!-- Container Dasar Kontrak tetap sama, tapi kita kasih ID untuk labelnya nanti -->
+              <div class="col-md-3" id="container-kontrak">
+                <label class="small fw-bold" id="label-dasar">Dasar Kontrak</label>
+                <input type="text" id="penerimaan-kontrak" class="form-control pro-input" placeholder="Ketik No. Kontrak..." oninput="cekTombolSimpan()">
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Tanggal Kontrak</label>
+                <input type="date" id="penerimaan-tgl-kontrak" class="form-control pro-input" onchange="cekTombolSimpan()">
+              </div>
+
+              <!-- Bagian Baris 2 -->
+              <div class="col-md-3">
+                <label class="small fw-bold">Fungsi / Bidang</label>
+                <select id="penerimaan-fungsi" class="form-select pro-input" onchange="cekTombolSimpan()">
+                  <option value="">- Pilih Bidang -</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Pekerjaan</label>
+                <select id="penerimaan-pekerjaan" class="form-select pro-input" onchange="cekTombolSimpan()">
+                  <option value="">- Pilih Pekerjaan -</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold" for="penerimaan-mitra">Dari Mitra</label>
+                <select id="penerimaan-mitra" class="form-select pro-input"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold" for="penerimaan-pemeriksa">Pemeriksa Gudang</label>
+                <select id="penerimaan-pemeriksa" class="form-select pro-input"></select>
+              </div>
+            </div>
+
+            <div id="container-barang-terima"></div>
+
+            <!-- Tombol Aksi -->
+            <div class="d-flex justify-content-between align-items-center mt-4">
+              <button class="btn btn-pro btn-success-pro" onclick="tambahBarisTerima()">
+                <i class="fas fa-plus-circle"></i> Tambah Barang
+              </button>
+            </div>
+            
+            <hr class="my-4">
+            
+            <!-- Bagian Tombol Simpan yang diperbaiki -->
+            <div class="text-center mt-4">
+              <button id="btn-simpan-tug4" class="btn btn-pro btn-primary-pro btn-lg px-5 shadow" onclick="saveTUG4()">
+                <i class="fas fa-save me-2"></i> SIMPAN DATA
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ID Modal diubah agar unik -->
+        <div id="modalUploadFotoTerima" class="modal-pro" style="display:none; position:fixed; z-index:1002; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); align-items:center; justify-content:center;">
+          <div class="modal-content-pro bg-white p-4 rounded shadow" style="width:350px;">
+            <h5 id="modalTitleTerima" class="fw-bold mb-3">📸 Upload Foto Penerimaan</h5>
+            
+            <!-- ID input hidden diubah -->
+            <input type="hidden" id="fotoRowIdTerima">
+            
+            <div class="text-center mb-3">
+              <!-- Fungsi onchange diarahkan ke previewFotoTerima -->
+              <input type="file" id="inputGaleriTerima" accept="image/*" style="display: none;" onchange="previewFotoTerima(this)">
+              <input type="file" id="inputKameraTerima" accept="image/*" capture="environment" style="display: none;" onchange="previewFotoTerima(this)">
+              
+              <!-- Onclick diarahkan ke ID Terima -->
+              <button type="button" class="btn btn-primary w-100 mb-2" onclick="document.getElementById('inputKameraTerima').click()">
+                <i class="fas fa-camera me-2"></i> Ambil Foto (Kamera)
+              </button>
+              <button type="button" class="btn btn-outline-primary w-100 mb-2" onclick="document.getElementById('inputGaleriTerima').click()">
+                <i class="fas fa-images me-2"></i> Pilih dari Galeri
+              </button>
+              
+              <!-- ID Label Nama File diubah -->
+              <small id="namaFileTerima" class="text-muted">Belum ada foto terpilih</small>
+            </div>
+
+            <div class="mb-3 text-center">
+              <!-- ID Preview Gambar diubah -->
+              <img id="imgPreviewTerima" src="" style="display:none; width:100%; max-height:200px; border-radius:8px; object-fit: cover; border:1px solid #ddd;">
+            </div>
+
+            <div class="d-flex gap-2">
+              <!-- Fungsi Simpan dan Tutup diarahkan ke fungsi baru -->
+              <button type="button" onclick="simpanFotoTerima()" class="btn btn-success btn-sm w-100">Simpan Foto</button>
+              <button type="button" onclick="closeModalFotoTerima()" class="btn btn-secondary btn-sm w-100">Batal</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="modalDetailBarangTug4" class="modal-pro" style="display:none; position:fixed; z-index:1050; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); align-items:center; justify-content:center; padding: 15px;">
+          <div class="modal-content-pro bg-white p-4 rounded shadow-lg" style="width:100%; max-width:95vw; h-height:95vh; overflow-y:auto; border-top: 5px solid #0dcaf0;">
+            
+            <div class="d-flex justify-content-between align-items-center mb-3 border-bottom pb-2">
+              <h5 id="modalDetailTitleTUG4" class="fw-bold text-dark mb-0">📦 Detail Items</h5>
+              <button type="button" class="btn-close" onclick="tutupModalDetailBarangTUG4()" style="background:none; border:none; font-size:1.5rem; cursor:pointer;">&times;</button>
+            </div>
+            
+            <div class="table-responsive">
+              <table class="table table-striped table-bordered align-middle mb-0">
+                <thead class="table-dark small">
+                  <tr>
+                    <th class="text-center" style="width: 5%;">No</th>
+                    <th style="width: 30%;">Nama Barang</th>
+                    <th class="text-center" style="width: 15%;">No Item</th>
+                    <th class="text-center" style="width: 10%;">Satuan</th>
+                    <th class="text-center" style="width: 10%;">Jumlah</th>
+                    <th class="text-end" style="width: 12%;">Harga Satuan (Rp)</th>
+                    <th class="text-end" style="width: 13%;">Total Harga (Rp)</th>
+                    <th style="width: 15%;">Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyDetailItemsTug4">
+                  </tbody>
+              </table>
+            </div>
+
+            <div class="text-end mt-4 border-top pt-3">
+              <button type="button" onclick="tutupModalDetailBarangTUG4()" class="btn btn-secondary px-4 shadow-sm btn-sm">Tutup Jendela</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TEMPLATE INPUT RETURN (TUG10) -->
+      <div id="temp-InputReturn">
+        <!-- HALAMAN 1: MONITORING & TOMBOL INPUT UTAMA -->
+        <div id="return-view-monitoring">
+          <div class="card border-0 shadow-sm p-4">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+              <h4 class="fw-bold color-primary">
+                <i class="fas fa-truck-loading me-2"></i> List TUG 10 Pending Item
+              </h4>
+              <button class="btn btn-primary btn-lg shadow" onclick="bukaFormInputReturn()">
+                <i class="fas fa-plus-circle me-2"></i> Input Pengembalian
+              </button>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table table-hover border">
+                <thead class="bg-light">
+                  <tr>
+                    <th>No TUG</th>
+                    <th>Tanggal</th>
+                    <th>Dari Gudang</th>
+                    <th>Unit Kerja</th>
+                    <th>Pekerjaan</th>
+                    <th>Pemeriksa</th>
+                    <th>Aksi</th>
+                    <th>Foto</th>
+                    <th>Pemeriksa</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <!-- ID tbody disinkronkan dengan refreshTug10TableReturn di JS -->
+                <tbody id="tbodyTUG10"></tbody>
+              </table>
+            </div>
+          </div>
+          
+          <div class="d-flex justify-content-center mt-3">
+            <button class="btn btn-outline-secondary btn-sm" onclick="refreshTug10TableReturn()">
+              <i class="fas fa-sync-alt me-1"></i> Refresh
+            </button>
+          </div>
+        </div>
+
+        <!-- HALAMAN 2: FORM INPUT/EDIT (Hidden by Default) -->
+        <div id="return-view-form" style="display:none;">
+          <div class="card border-0 shadow-sm p-4">
+            <div class="d-flex align-items-center mb-4">
+              <button class="btn btn-sm btn-outline-secondary me-3" onclick="kembaliKeMonitoringReturn()">
+                <i class="fas fa-arrow-left"></i> Kembali
+              </button>
+              <h4 class="fw-bold mb-0 color-primary" id="title-form-return">Form Input TUG 10 Return</h4>
+            </div>
+
+            <!-- Header Form (Pemetaan Header Baru) -->
+            <div class="row g-3 mb-4 p-3 bg-light rounded shadow-inner">
+              <div class="col-md-3">
+                <label class="small fw-bold" for="return-tgl">Tanggal Return</label>
+                <input type="date" id="return-tgl" class="form-control pro-input" onchange="cekTombolSimpanReturn()">
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold" for="return-gudang">Diterima Di Gudang</label>
+                <select id="return-gudang" class="form-select pro-input" onchange="cekTombolSimpanReturn()"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold" for="return-unit">Dari Unit</label>
+                <select id="return-unit" class="form-select pro-input" onchange="cekTombolSimpanReturn()">
+                  <option value="">- Pilih Unit -</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold" for="return-fungsi">Fungsi / Bidang</label>
+                <select id="return-fungsi" class="form-select pro-input" onchange="cekTombolSimpanReturn()">
+                  <option value="">- Pilih Fungsi -</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="small fw-bold" for="return-pekerjaan">Pekerjaan / Proyek</label>
+                <select id="return-pekerjaan" class="form-select pro-input" onchange="cekTombolSimpanReturn()">
+                  <option value="">- Pilih Pekerjaan -</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="small fw-bold" for="return-pemeriksa">Pemeriksa Gudang</label>
+                <select id="return-pemeriksa" class="form-select pro-input" onchange="cekTombolSimpanReturn()">
+                  <option value="">- Pilih Pemeriksa -</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Container Dinamis Barang (Max 20 Items) -->
+            <div id="container-barang-return"></div>
+
+            <div class="d-flex justify-content-between align-items-center mt-4">
+              <button class="btn btn-pro btn-success-pro" onclick="tambahBarisReturn()">
+                <i class="fas fa-plus-circle me-1"></i> Tambah Item Barang
+              </button>
+            </div>
+            
+            <hr class="my-4">
+            
+            <div class="text-center mt-4">
+              <!-- ID Tombol disinkronkan dengan cekTombolSimpanReturn -->
+              <button id="btn-simpan-tug10-return" class="btn btn-pro btn-primary-pro btn-lg px-5 shadow" onclick="saveTUG10Return(false)" disabled>
+                <i class="fas fa-save me-2"></i> SIMPAN DATA RETURN
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODAL UPLOAD FOTO RETURN -->
+        <div id="modalUploadFotoReturn" class="modal-pro" style="display:none; position:fixed; z-index:1002; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); align-items:center; justify-content:center;">
+          <div class="modal-content-pro bg-white p-4 rounded shadow" style="width:350px;">
+            <h5 id="modalTitleReturn" class="fw-bold mb-3 text-center">📸 Upload Foto Return</h5>
+            
+            <input type="hidden" id="fotoRowIdReturn">
+            
+            <div class="text-center mb-3">
+              <input type="file" id="inputGaleriReturn" accept="image/*" style="display: none;" onchange="previewFotoReturn(this)">
+              <input type="file" id="inputKameraReturn" accept="image/*" capture="environment" style="display: none;" onchange="previewFotoReturn(this)">
+              
+              <button type="button" class="btn btn-primary w-100 mb-2" onclick="document.getElementById('inputKameraReturn').click()">
+                <i class="fas fa-camera me-2"></i> Ambil Foto (Kamera)
+              </button>
+              <button type="button" class="btn btn-outline-primary w-100 mb-2" onclick="document.getElementById('inputGaleriReturn').click()">
+                <i class="fas fa-images me-2"></i> Pilih dari Galeri
+              </button>
+              
+              <div class="mt-2 p-2 border rounded bg-light" style="min-height: 50px;">
+                <small id="namaFileReturn" class="text-muted d-block mb-2">Belum ada foto terpilih</small>
+                <img id="imgPreviewReturn" src="" style="display:none; width:100%; max-height:200px; border-radius:8px; object-fit: cover; border:1px solid #ddd;">
+              </div>
+            </div>
+
+            <div class="d-flex gap-2">
+              <button type="button" onclick="simpanTug10Foto()" class="btn btn-success btn-sm w-100">Simpan Foto</button>
+              <button type="button" onclick="closeModalFotoTug10()" class="btn btn-secondary btn-sm w-100">Batal</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="modalDetailBarangTug10" class="modal-pro" style="display:none; position:fixed; z-index:1050; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); align-items:center; justify-content:center; padding: 15px;">
+          <div class="modal-content-pro bg-white p-4 rounded shadow-lg" style="width:100%; max-width:95vw; h-height:95vh; overflow-y:auto; border-top: 5px solid #0dcaf0;">
+            
+            <div class="d-flex justify-content-between align-items-center mb-3 border-bottom pb-2">
+              <h5 id="modalDetailTitleTug10" class="fw-bold text-dark mb-0">📦 Detail Items</h5>
+              <button type="button" class="btn-close" onclick="tutupModalDetailBarangTug10()" style="background:none; border:none; font-size:1.5rem; cursor:pointer;">&times;</button>
+            </div>
+            
+            <div class="table-responsive">
+              <table class="table table-striped table-bordered align-middle mb-0">
+                <thead class="table-dark small">
+                  <tr>
+                    <th class="text-center" style="width: 5%;">No</th>
+                    <th style="width: 30%;">Nama Barang</th>
+                    <th class="text-center" style="width: 15%;">No Item</th>
+                    <th class="text-center" style="width: 10%;">Satuan</th>
+                    <th class="text-center" style="width: 10%;">Jumlah</th>
+                    <th class="text-end" style="width: 12%;">Harga Satuan (Rp)</th>
+                    <th class="text-end" style="width: 13%;">Total Harga (Rp)</th>
+                    <th style="width: 15%;">Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyDetailItemsTug10">
+                  </tbody>
+              </table>
+            </div>
+
+            <div class="text-end mt-4 border-top pt-3">
+              <button type="button" onclick="tutupModalDetailBarangTug10()" class="btn btn-secondary px-4 shadow-sm btn-sm">Tutup Jendela</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="modalTTDTug10" class="modal-pro" style="display:none; position:fixed; z-index:1003; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.8); align-items: center; justify-content: center;">
+          <div class="modal-content-pro bg-white p-3 rounded" style="width:90%; max-width:400px; text-align:center;">
+            <h5 id="modalTitleTTDTug10" class="fw-bold mb-3">Tanda Tangan</h5>
+            <canvas id="canvasModalTTDTug10" style="border:2px dashed #ccc; width:100%; background:#f9f9f9; cursor:crosshair;"></canvas>
+            <div class="mt-3 d-flex gap-2">
+              <button onclick="saveModalTTDTug10()" class="btn btn-primary w-100">Simpan</button>
+              <button onclick="clearModalTTDTug10()" class="btn btn-warning w-100">Hapus</button>
+              <button onclick="closeModalTTDTug10()" class="btn btn-secondary w-100">Tutup</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="temp-InputPemakaian" style="display:none;">
+        <!-- 1. VIEW MONITORING (Tabel List)            -->
+        <div id="pemakaian-view-monitoring">
+          <div class="card border-0 shadow-sm p-4 mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+              <h4 class="fw-bold color-primary m-0"><i class="fas fa-desktop me-2"></i> List TUG 9 (Pemakaian) Pending</h4>
+              <button class="btn btn-primary shadow-sm" onclick="bukaFormPemakaian()">
+                <i class="fas fa-plus-circle me-2"></i> Input Pemakaian
+              </button>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table table-hover border">
+                <thead class="bg-light">
+                  <tr>
+                    <th>No TUG</th>
+                    <th>Tanggal</th>
+                    <th>Dari Gudang</th>
+                    <th>Unit Kerja</th>
+                    <th>Pekerjaan</th>
+                    <th>Pemeriksa</th>
+                    <th>Penerima</th>
+                    <th>Aksi</th>
+                    <th>Foto</th>
+                    <th>Pemeriksa</th>
+                    <th>Penerima</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyTUG">
+                  <!-- Data diisi via JS -->
+                </tbody>
+              </table>
+            </div>
+
+            <div class="d-flex justify-content-center mt-3">
+              <button class="btn btn-outline-secondary btn-sm" onclick="refreshTugTableTUG9()">
+                <i class="fas fa-sync-alt me-1"></i> Refresh
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. VIEW FORM INPUT (Sembunyi Awal)         -->
+        <div id="pemakaian-view-form" style="display:none;">
+          <div class="card border-0 shadow-sm p-4">
+            <div class="d-flex align-items-center mb-4">
+              <button class="btn btn-sm btn-outline-secondary me-3" onclick="kembaliKeMonitoringPemakaian()">
+                <i class="fas fa-arrow-left"></i> Kembali
+              </button>
+              <h4 id="title-form-pemakaian" class="fw-bold color-primary m-0">Form Input TUG 9 (Pemakaian)</h4>
+            </div>
+
+            <!-- Mode Selection -->
+            <div class="alert alert-light border mb-4 shadow-inner">
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="modeInput" id="mManual" value="manual" checked onchange="toggleModeInput()">
+                <label class="form-check-label fw-bold" for="mManual">Isi Manual</label>
+              </div>
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="modeInput" id="mTug5" value="tug5" onchange="toggleModeInput()">
+                <label class="form-check-label fw-bold" for="mTug5">Ambil Dari TUG 5</label>
+              </div>
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="modeInput" id="mKontrak" value="kontrak" onchange="toggleModeInput()">
+                <label class="form-check-label fw-bold" for="mKontrak">Ambil dari Kontrak Rinci</label>
+              </div>
+            </div>
+
+            <!-- Header Form -->
+            <div class="row g-3 mb-4 p-3 bg-light rounded shadow-inner">
+              <div class="col-md-3">
+                <label class="small fw-bold">Tanggal Pemakaian</label>
+                <input type="date" id="pemakaian-tgl" class="form-control pro-input" onchange="validasiFormLengkap()">
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Dikeluarkan Dari Gudang</label>
+                <select id="pemakaian-gudang" class="form-select pro-input" onchange="resetSemuaBaris()"></select>
+              </div>
+              <div class="col-md-3" id="container-dasar">
+                <label class="small fw-bold">Dasar Permintaan</label>
+                <select id="pemakaian-dasar" class="form-select form-select-sm pro-input"><option value="">- Pilih No TUG 5 -</option></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Ke Unit</label>
+                <select id="pemakaian-unit" class="form-select pro-input" onchange="validasiFormLengkap()"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Pekerjaan</label>
+                <select id="pemakaian-pekerjaan" class="form-select pro-input" onchange="validasiFormLengkap()"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Fungsi</label>
+                <select id="pemakaian-fungsi" class="form-select pro-input" onchange="validasiFormLengkap()"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Diserahkan Oleh</label>
+                <select id="pemakaian-pic" class="form-select pro-input" onchange="validasiFormLengkap()"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Penerima</label>
+                <input type="text" id="pemakaian-penerima" class="form-control pro-input text-uppercase" placeholder="INPUT NAMA" oninput="validasiFormLengkap()">
+              </div>
+            </div>
+
+            <!-- Container Barang -->
+            <div id="container-barang-keluar"></div>
+
+            <div class="d-flex justify-content-between align-items-center mt-4">
+              <button class="btn btn-pro btn-success-pro" onclick="tambahBarisKeluar()">
+                <i class="fas fa-plus-circle"></i> Tambah Barang
+              </button>
+            </div>
+            
+            <hr class="my-4">
+
+            <div class="text-center mt-4">
+              <button id="btn-simpan-tug9" class="btn btn-primary btn-lg px-5 shadow-sm fw-bold" onclick="saveTUG9()" disabled>
+                <i class="fas fa-save me-2"></i> SIMPAN DATA PEMAKAIAN
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="modalUploadFoto" class="modal-pro" style="display:none; position:fixed; z-index:1002; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); align-items:center; justify-content:center;">
+          <div class="modal-content-pro bg-white p-4 rounded shadow" style="width:350px;">
+            <h5 class="fw-bold mb-3">📸 Upload Foto Fisik</h5>
+            <input type="hidden" id="fotoRowId">
+            
+            <div class="text-center mb-3">
+              <input type="file" id="inputFileHanyaFoto" accept="image/*" style="display: none;" onchange="previewHanyaFoto(this)">
+              <input type="file" id="inputKameraLangsung" accept="image/*" capture="environment" style="display: none;" onchange="previewHanyaFoto(this)">
+              <button type="button" class="btn btn-primary w-100 mb-2" onclick="document.getElementById('inputKameraLangsung').click()">
+                📸 Ambil Foto (Kamera)
+              </button>
+              <button type="button" class="btn btn-outline-primary w-100 mb-2" onclick="document.getElementById('inputFileHanyaFoto').click()">
+                🖼️ Pilih dari Galeri
+              </button>
+              <small id="namaFileHanyaFoto" class="text-muted">Belum ada foto terpilih</small>
+            </div>
+
+            <div class="mb-3 text-center">
+              <img id="imgPreviewHanyaFoto" src="" style="display:none; width:100%; max-height:200px; border-radius:8px; object-fit: cover; border:1px solid #ddd;">
+            </div>
+
+            <div class="d-flex gap-2">
+              <button onclick="simpanHanyaFoto()" class="btn btn-success btn-sm w-100">Simpan Foto</button>
+              <button onclick="document.getElementById('modalUploadFoto').style.display='none'" class="btn btn-secondary btn-sm w-100">Batal</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="modalDetailBarangTug9" class="modal-pro" style="display:none; position:fixed; z-index:1050; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); align-items:center; justify-content:center; padding: 15px;">
+          <div class="modal-content-pro bg-white p-4 rounded shadow-lg" style="width:100%; max-width:95vw; h-height:95vh; overflow-y:auto; border-top: 5px solid #0dcaf0;">
+            
+            <div class="d-flex justify-content-between align-items-center mb-3 border-bottom pb-2">
+              <h5 id="modalDetailTitleTUG9" class="fw-bold text-dark mb-0">📦 Detail Items</h5>
+              <button type="button" class="btn-close" onclick="tutupModalDetailBarangTUG9()" style="background:none; border:none; font-size:1.5rem; cursor:pointer;">&times;</button>
+            </div>
+            
+            <div class="table-responsive">
+              <table class="table table-striped table-bordered align-middle mb-0">
+                <thead class="table-dark small">
+                  <tr>
+                    <th class="text-center" style="width: 5%;">No</th>
+                    <th style="width: 30%;">Nama Barang</th>
+                    <th class="text-center" style="width: 15%;">No Item</th>
+                    <th class="text-center" style="width: 10%;">Satuan</th>
+                    <th class="text-center" style="width: 10%;">Jumlah</th>
+                    <th class="text-end" style="width: 12%;">Harga Satuan (Rp)</th>
+                    <th class="text-end" style="width: 13%;">Total Harga (Rp)</th>
+                    <th style="width: 15%;">Keterangan</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyDetailItemsTug9">
+                  </tbody>
+              </table>
+            </div>
+
+            <div class="text-end mt-4 border-top pt-3">
+              <button type="button" onclick="tutupModalDetailBarangTUG9()" class="btn btn-secondary px-4 shadow-sm btn-sm">Tutup Jendela</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="modalTTD" class="modal-pro" style="display:none; position:fixed; z-index:1003; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.8); align-items: center; justify-content: center;">
+          <div class="modal-content-pro bg-white p-3 rounded" style="width:90%; max-width:400px; text-align:center;">
+            <h5 id="modalTitleTTD" class="fw-bold mb-3">Tanda Tangan</h5>
+            <canvas id="canvasModalTTD" style="border:2px dashed #ccc; width:100%; background:#f9f9f9; cursor:crosshair;"></canvas>
+            <div class="mt-3 d-flex gap-2">
+              <button onclick="saveModalTTD()" class="btn btn-primary w-100">Simpan</button>
+              <button onclick="clearModalTTD()" class="btn btn-warning w-100">Hapus</button>
+              <button onclick="closeModalTTD()" class="btn btn-secondary w-100">Tutup</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="temp-InputTUG8" style="display:none;">
+        <!-- 1. VIEW MONITORING (Tabel List)            -->
+        <div id="tug8-view-monitoring">
+          <div class="card border-0 shadow-sm p-4 mb-3">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+              <h4 class="fw-bold color-primary m-0"><i class="fas fa-desktop me-2"></i> List Mutasi Antar Gudang (TUG8) Pending</h4>
+              <button class="btn btn-primary shadow-sm" onclick="bukaFormTUG8()">
+                <i class="fas fa-plus-circle me-2"></i> Input Mutasi Barang
+              </button>
+            </div>
+
+            <div class="table-responsive">
+              <table class="table table-hover border">
+                <thead class="bg-light">
+                  <tr>
+                    <th>No TUG</th>
+                    <th>Tanggal</th>
+                    <th>Dari Gudang</th>
+                    <th>Gudang Tujuan</th>
+                    <th>Pekerjaan</th>
+                    <th>Aksi</th>
+                    <th>Foto</th>
+                    <th>Pemeriksa</th>
+                    <th>Penerima</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyTUGTUG8">
+                  <!-- Data diisi via JS -->
+                </tbody>
+              </table>
+            </div>
+
+            <div class="d-flex justify-content-center mt-3">
+              <button class="btn btn-outline-secondary btn-sm" onclick="refreshTugTableTUG8()">
+                <i class="fas fa-sync-alt me-1"></i> Refresh
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. VIEW FORM INPUT (Sembunyi Awal)         -->
+        <div id="tug8-view-form" style="display:none;">
+          <div class="card border-0 shadow-sm p-4">
+            <div class="d-flex align-items-center mb-4">
+              <button class="btn btn-sm btn-outline-secondary me-3" onclick="kembaliKeMonitoringTUG8()">
+                <i class="fas fa-arrow-left"></i> Kembali
+              </button>
+              <h4 id="title-form-tug8" class="fw-bold color-primary m-0">Form Input TUG 9 (TUG8)</h4>
+            </div>
+
+            <!-- Mode Selection -->
+            <div class="alert alert-light border mb-4 shadow-inner">
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="modeInputtug8" id="mManualTUG8" value="manual" checked onchange="toggleModeInputTUG8()">
+                <label class="form-check-label fw-bold" for="mManualTUG8">Isi Manual</label>
+              </div>
+              <div class="form-check form-check-inline">
+                <input class="form-check-input" type="radio" name="modeInputtug8" id="mTug5TUG8" value="tug5" onchange="toggleModeInputTUG8()">
+                <label class="form-check-label fw-bold" for="mTug5TUG8">Ambil Dari TUG 5</label>
+              </div>
+            </div>
+
+            <!-- Header Form -->
+            <div class="row g-3 mb-4 p-3 bg-light rounded shadow-inner">
+              <div class="col-md-3">
+                <label class="small fw-bold">Tanggal TUG8</label>
+                <input type="date" id="tug8-tgl" class="form-control pro-input" onchange="validasiFormLengkapTUG8()">
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Dikeluarkan Dari Gudang</label>
+                <select id="tug8-gudang" class="form-select pro-input" onchange="resetSemuaBarisTUG8()"></select>
+              </div>
+              <div class="col-md-3" id="container-tug8">
+                <label class="small fw-bold">Dasar Permintaan</label>
+                <select id="tug8-dasar" class="form-select form-select-sm pro-input"><option value="">- Pilih No TUG 5 -</option></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Gudang Tujuan</label>
+                <select id="tug8-gudangtujuan" class="form-select pro-input" onchange="validasiFormLengkapTUG8()"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Pekerjaan</label>
+                <select id="tug8-pekerjaan" class="form-select pro-input" onchange="validasiFormLengkapTUG8()"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Fungsi</label>
+                <select id="tug8-fungsi" class="form-select pro-input" onchange="validasiFormLengkapTUG8()"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Diserahkan Oleh</label>
+                <select id="tug8-pic" class="form-select pro-input" onchange="validasiFormLengkapTUG8()"></select>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold">Penerima</label>
+                <input type="text" id="tug8-penerima" class="form-control pro-input text-uppercase" placeholder="INPUT NAMA" oninput="validasiFormLengkapTUG8()">
+              </div>
+            </div>
+
+            <!-- Container Barang -->
+            <div id="container-barang-tug8"></div>
+
+            <div class="d-flex justify-content-between align-items-center mt-4">
+              <button class="btn btn-pro btn-success-pro" onclick="tambahBarisTUG8()">
+                <i class="fas fa-plus-circle"></i> Tambah Barang
+              </button>
+            </div>
+            
+            <hr class="my-4">
+
+            <div class="text-center mt-4">
+              <button id="btn-simpan-tug8" class="btn btn-primary btn-lg px-5 shadow-sm fw-bold" onclick="saveTUG8()" disabled>
+                <i class="fas fa-save me-2"></i> SIMPAN DATA TRANFER/MUTASI
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div id="modalUploadFotoTUG8" class="modal-pro" style="display:none; position:fixed; z-index:1002; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.6); align-items:center; justify-content:center;">
+          <div class="modal-content-pro bg-white p-4 rounded shadow" style="width:350px;">
+            <h5 class="fw-bold mb-3">📸 Upload Foto Fisik</h5>
+            <input type="hidden" id="fotoRowIdTUG8">
+            
+            <div class="text-center mb-3">
+              <input type="file" id="inputFileHanyaFotoTUG8" accept="image/*" style="display: none;" onchange="previewHanyaFotoTUG8(this)">
+              <input type="file" id="inputKameraLangsungTUG8" accept="image/*" capture="environment" style="display: none;" onchange="previewHanyaFotoTUG8(this)">
+              <button type="button" class="btn btn-primary w-100 mb-2" onclick="document.getElementById('inputKameraLangsungTUG8').click()">
+                📸 Ambil Foto (Kamera)
+              </button>
+              <button type="button" class="btn btn-outline-primary w-100 mb-2" onclick="document.getElementById('inputFileHanyaFotoTUG8').click()">
+                🖼️ Pilih dari Galeri
+              </button>
+              <small id="namaFileHanyaFotoTUG8" class="text-muted">Belum ada foto terpilih</small>
+            </div>
+
+            <div class="mb-3 text-center">
+              <img id="imgPreviewHanyaFotoTUG8" src="" style="display:none; width:100%; max-height:200px; border-radius:8px; object-fit: cover; border:1px solid #ddd;">
+            </div>
+
+            <div class="d-flex gap-2">
+              <button onclick="simpanHanyaFotoTUG8()" class="btn btn-success btn-sm w-100">Simpan Foto</button>
+              <button onclick="document.getElementById('modalUploadFotoTUG8').style.display='none'" class="btn btn-secondary btn-sm w-100">Batal</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="modalTTDTUG8" class="modal-pro" style="display:none; position:fixed; z-index:1003; left:0; top:0; width:100%; height:100%; background:rgba(0,0,0,0.8); align-items: center; justify-content: center;">
+          <div class="modal-content-pro bg-white p-3 rounded" style="width:90%; max-width:400px; text-align:center;">
+            <h5 id="modalTitleTTDTUG8" class="fw-bold mb-3">Tanda Tangan</h5>
+            <canvas id="canvasModalTTDTUG8" style="border:2px dashed #ccc; width:100%; background:#f9f9f9; cursor:crosshair;"></canvas>
+            <div class="mt-3 d-flex gap-2">
+              <button onclick="saveModalTTDTUG8()" class="btn btn-primary w-100">Simpan</button>
+              <button onclick="clearModalTTDTUG8()" class="btn btn-warning w-100">Hapus</button>
+              <button onclick="closeModalTTDTUG8()" class="btn btn-secondary w-100">Tutup</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="temp-Permintaan">
+        <div class="card border-0 shadow-sm p-4">
+          <div class="mb-3">
+            <h4 class="fw-bold color-primary m-0" id="table-title">Permintaan Barang - TUG 5</h4>
+          </div>
+          
+          <div class="d-flex flex-wrap flex-md-nowrap align-items-center mb-4">
+            <div class="d-flex gap-2 me-auto">
+              <input type="date" id="filter-tgl-awal" class="form-control pro-input small" style="width: 150px;">
+              <input type="date" id="filter-tgl-akhir" class="form-control pro-input small" style="width: 150px;">
+            </div>
+            
+            <div class="d-flex">
+              <div class="position-relative">
+                <i class="fas fa-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+                <input type="text" id="search-box" class="form-control pro-input ps-5" placeholder="Cari data..." onkeyup="searchTable()" style="border-top-right-radius: 0; border-bottom-right-radius: 0; width: 250px;">
+              </div>
+              <button class="btn btn-primary-pro btn-pro text-nowrap px-3" onclick="loadPermintaanData()" style="border-top-left-radius: 0; border-bottom-left-radius: 0; min-width: 80px;">Cari</button>
+              
+              <button class="btn btn-success ms-2 pro-input" onclick="exportPermintaanExcel()" title="Export Excel">
+                <i class="fas fa-file-excel"></i> Export
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle" id="main-table">
+              <thead id="table-head" class="text-nowrap" style="background-color: #00529b; color: white;"></thead>
+              <tbody id="table-body"></tbody>
+              <tfoot id="table-foot" class="fw-bold table-light"></tfoot>
+            </table>
+            
+            <div id="no-data-msg" class="text-center py-5 d-none">
+              <i class="fas fa-search fa-3x text-muted mb-3"></i>
+              <h5 class="fw-bold">Data tidak ditemukan!</h5>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <template id="temp-Penerimaan">
+        <div class="card border-0 shadow-sm p-4">
+          <div class="mb-3">
+            <h4 class="fw-bold color-primary m-0">Data Penerimaan Barang - TUG 4</h4>
+          </div>
+          
+          <div class="d-flex flex-wrap flex-md-nowrap align-items-center mb-4">
+            <div class="d-flex gap-2 me-auto">
+              <input type="date" id="pn-tgl-awal" class="form-control pro-input small" style="width: 150px;">
+              <input type="date" id="pn-tgl-akhir" class="form-control pro-input small" style="width: 150px;">
+            </div>
+            
+            <div class="d-flex">
+              <div class="position-relative">
+                <i class="fas fa-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+                <input type="text" id="pn-search-box" class="form-control pro-input ps-5" placeholder="Cari data penerimaan..." onkeyup="searchPenerimaan()" style="border-top-right-radius: 0; border-bottom-right-radius: 0; width: 250px;">
+              </div>
+              <button class="btn btn-primary-pro btn-pro text-nowrap px-3" onclick="loadPenerimaanData()" style="border-top-left-radius: 0; border-bottom-left-radius: 0; min-width: 80px;">Cari</button>
+              
+              <button class="btn btn-success ms-2 pro-input" onclick="exportPenerimaanExcel()" title="Export Excel">
+                <i class="fas fa-file-excel"></i> Export
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle" id="pn-table">
+              <thead id="pn-table-head" class="text-nowrap"></thead>
+              <tbody id="pn-table-body"></tbody>
+              <tfoot id="pn-table-foot" class="fw-bold table-light"></tfoot>
+            </table>
+            
+            <div id="pn-no-data-msg" class="text-center py-5 d-none">
+              <i class="fas fa-box-open fa-3x text-muted mb-3"></i>
+              <h5 class="fw-bold">Data tidak ditemukan!</h5>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template id="temp-Pengembalian">
+        <div class="card border-0 shadow-sm p-4">
+          <div class="mb-3">
+            <h4 class="fw-bold color-primary m-0">Data Pengembalian Barang - TUG 10</h4>
+          </div>
+          
+          <div class="d-flex flex-wrap flex-md-nowrap align-items-center mb-4">
+            <div class="d-flex gap-2 me-auto">
+              <input type="date" id="pn-tgl-awal" class="form-control pro-input small" style="width: 150px;">
+              <input type="date" id="pn-tgl-akhir" class="form-control pro-input small" style="width: 150px;">
+            </div>
+            
+            <div class="d-flex">
+              <div class="position-relative">
+                <i class="fas fa-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+                <input type="text" id="pn-search-box" class="form-control pro-input ps-5" placeholder="Cari data pengembalian..." onkeyup="searchPengembalian()" style="border-top-right-radius: 0; border-bottom-right-radius: 0; width: 250px;">
+              </div>
+              <button class="btn btn-primary-pro btn-pro text-nowrap px-3" onclick="loadPengembalianData()" style="border-top-left-radius: 0; border-bottom-left-radius: 0; min-width: 80px;">Cari</button>
+              
+              <button class="btn btn-success ms-2 pro-input" onclick="exportPengembalianExcel()" title="Export Excel">
+                <i class="fas fa-file-excel"></i> Export
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle" id="pn-table">
+              <thead id="pn-table-head" class="text-nowrap"></thead>
+              <tbody id="pn-table-body"></tbody>
+              <tfoot id="pn-table-foot" class="fw-bold table-light"></tfoot>
+            </table>
+            
+            <div id="pn-no-data-msg" class="text-center py-5 d-none">
+              <i class="fas fa-box-open fa-3x text-muted mb-3"></i>
+              <h5 class="fw-bold">Data tidak ditemukan!</h5>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template id="temp-Pemakaian">
+        <div class="card border-0 shadow-sm p-4">
+          <div class="mb-3">
+            <h4 class="fw-bold color-primary m-0">Data Pemakaian Barang - TUG 9</h4>
+          </div>
+          
+          <div class="d-flex flex-wrap flex-md-nowrap align-items-center mb-4">
+            <div class="d-flex gap-2 me-auto">
+              <input type="date" id="pg-tgl-awal" class="form-control pro-input small" style="width: 150px;">
+              <input type="date" id="pg-tgl-akhir" class="form-control pro-input small" style="width: 150px;">
+            </div>
+            
+            <div class="d-flex">
+              <div class="position-relative">
+                <i class="fas fa-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+                <input type="text" id="pg-search-box" class="form-control pro-input ps-5" placeholder="Cari data pemakaian..." onkeyup="searchPemakaian()" style="border-top-right-radius: 0; border-bottom-right-radius: 0; width: 250px;">
+              </div>
+              <button class="btn btn-primary-pro btn-pro text-nowrap px-3" onclick="loadPemakaianData()" style="border-top-left-radius: 0; border-bottom-left-radius: 0; min-width: 80px;">Cari</button>
+              
+              <button class="btn btn-success ms-2 pro-input" onclick="exportPemakaianExcel()" title="Export Excel">
+                <i class="fas fa-file-excel"></i> Export
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle" id="pg-table">
+              <thead id="pg-table-head" class="text-nowrap"></thead>
+              <tbody id="pg-table-body"></tbody>
+              <tfoot id="pg-table-foot" class="fw-bold table-light"></tfoot>
+            </table>
+            
+            <div id="pg-no-data-msg" class="text-center py-5 d-none">
+              <i class="fas fa-dolly-flatbed fa-3x text-muted mb-3"></i>
+              <h5 class="fw-bold">Data tidak ditemukan!</h5>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <template id="temp-Transfer Antar Gudang">
+        <div class="card border-0 shadow-sm p-4">
+          <div class="mb-3">
+            <h4 class="fw-bold color-primary m-0">Data Transfer Antar Gudang - TUG 8</h4>
+          </div>
+          
+          <div class="d-flex flex-wrap flex-md-nowrap align-items-center mb-4">
+            <div class="d-flex gap-2 me-auto">
+              <input type="date" id="pg-tgl-awal" class="form-control pro-input small" style="width: 150px;">
+              <input type="date" id="pg-tgl-akhir" class="form-control pro-input small" style="width: 150px;">
+            </div>
+            
+            <div class="d-flex">
+              <div class="position-relative">
+                <i class="fas fa-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+                <input type="text" id="pg-search-box" class="form-control pro-input ps-5" placeholder="Cari data tranfer..." onkeyup="searchTUG8()" style="border-top-right-radius: 0; border-bottom-right-radius: 0; width: 250px;">
+              </div>
+              <button class="btn btn-primary-pro btn-pro text-nowrap px-3" onclick="loadTUG8Data()" style="border-top-left-radius: 0; border-bottom-left-radius: 0; min-width: 80px;">Cari</button>
+              
+              <button class="btn btn-success ms-2 pro-input" onclick="exportTUG8Excel()" title="Export Excel">
+                <i class="fas fa-file-excel"></i> Export
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle" id="pg-table">
+              <thead id="pg-table-head" class="text-nowrap"></thead>
+              <tbody id="pg-table-body"></tbody>
+              <tfoot id="pg-table-foot" class="fw-bold table-light"></tfoot>
+            </table>
+            
+            <div id="pg-no-data-msg" class="text-center py-5 d-none">
+              <i class="fas fa-dolly-flatbed fa-3x text-muted mb-3"></i>
+              <h5 class="fw-bold">Data tidak ditemukan!</h5>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <div id="temp-Persediaan">
+        <div class="card border-0 shadow-sm p-4">
+          <h4 class="fw-bold color-primary mb-4">Laporan Persediaan Barang</h4>
+          
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+            <div class="d-flex align-items-center">
+              <div id="admin-unit-wrapper" class="d-none">
+                <select id="select-unit-persediaan" class="form-select pro-input" onchange="loadPersediaanData()" style="min-width: 280px;">
+                  <option value="">-- Memuat Daftar Unit... --</option>
+                </select>
+              </div>
+              <span id="label-gudang" class="badge bg-info p-2 d-none"></span>
+            </div>
+
+            <div class="d-flex align-items-center gap-2">
+              <div class="position-relative">
+                <i class="fas fa-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+                <input type="text" id="ps-search-box" class="form-control pro-input ps-5" placeholder="Cari di persediaan..." onkeyup="searchPersediaan()" style="width: 300px;">
+              </div>
+              
+              <button class="btn btn-success pro-input" onclick="exportPersediaanExcel()" title="Export ke Excel">
+                <i class="fas fa-file-excel me-2"></i> Export
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle" id="ps-table">
+              <thead id="ps-table-head" class="text-nowrap header-dinamis"></thead>
+              <tbody id="ps-table-body"></tbody>
+              <tfoot id="ps-table-foot" class="fw-bold table-dark border-top"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="temp-RencanaPengadaan">
+        <div class="card border-0 shadow-sm p-4">
+          <h4 class="fw-bold color-primary mb-4">Rencana Pengadaan Barang</h4>
+          
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+            <div class="d-flex align-items-center">
+              <div id="admin-rp-wrapper" class="d-none">
+                <select id="select-unit-rp" class="form-select pro-input" onchange="loadRPData()" style="min-width: 280px;">
+                  <option value="">-- Memuat Daftar Unit... --</option>
+                </select>
+              </div>
+              <span id="label-gudang-rp" class="badge bg-info p-2 d-none"></span>
+            </div>
+
+            <div class="d-flex align-items-center gap-2">
+              <div class="position-relative">
+                <i class="fas fa-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+                <input type="text" id="rp-search-box" class="form-control pro-input ps-5" placeholder="Cari data rencana..." onkeyup="searchRP()" style="width: 300px;">
+              </div>
+
+              <button class="btn btn-success pro-input" onclick="exportRPExcel()" title="Export ke Excel">
+                <i class="fas fa-file-excel me-2"></i> Export
+              </button>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle" id="rp-table">
+              <thead id="rp-table-head" class="text-nowrap header-dinamis"></thead>
+              <tbody id="rp-table-body"></tbody>
+              <tfoot id="rp-table-foot" class="fw-bold table-dark border-top"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="temp-AlatKerjaAPD">
+        <div class="card border-0 shadow-sm p-4 animate__animated animate__fadeIn">
+          <div class="d-flex align-items-center gap-3 mb-4 border-bottom pb-3">
+            <div class="p-3 bg-primary text-white rounded-3 shadow-sm">
+              <i class="fas fa-shield-alt fa-2x"></i>
+            </div>
+            <div>
+              <h4 class="fw-bold text-dark mb-1">Monitoring Alat Kerja & APD</h4>
+              <p class="text-muted small mb-0">Manajemen aset, volume kontrak, realisasi, dan status lifetime tim petugas.</p>
+            </div>
+          </div>
+          
+          <div class="row g-3 mb-4 bg-light p-3 rounded-3 border">
+            <div class="col-md-5">
+              <label class="form-label small fw-bold text-secondary">Pilih Unit Kerja :</label>
+              <div class="input-group">
+                <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-building"></i></span>
+                <select id="alk-select-unit" class="form-select border-start-0 ps-0 form-control-lg" style="font-size: 15px;" onchange="onUnitChanged()">
+                  <option value="">-- Memuat Daftar Unit... --</option>
+                </select>
+              </div>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label small fw-bold text-secondary">Pilih Tim / Armada :</label>
+              <div class="input-group">
+                <span class="input-group-text bg-white border-end-0 text-muted"><i class="fas fa-truck-monster"></i></span>
+                <select id="alk-select-tim" class="form-select border-start-0 ps-0 form-control-lg" style="font-size: 15px;" disabled onchange="onTimChanged()">
+                  <option value="">-- Pilih Unit Dahulu --</option>
+                </select>
+              </div>
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+              <button class="btn btn-outline-secondary w-100 py-2 btn-lg" onclick="resetFilter()" title="Reset Filter">
+                <i class="fas fa-sync-alt"></i> Reset
+              </button>
+            </div>
+          </div>
+
+          <div id="alk-monitoring-wrapper" class="d-none pt-0 mt-0">
+            <div class="text-center mt-2 mb-3 py-1 border-bottom">
+              <h2 id="alk-title-unit" class="fw-bold text-primary m-0 p-0" style="font-size: 24px; letter-spacing: 0.5px;">-</h2>
+              <h5 id="alk-subtitle-tim" class="fw-bold text-muted m-0 p-0 mt-1" style="font-size: 15px;">-</h5>
+            </div>
+
+            <div class="mb-5">
+              <div class="d-flex align-items-center justify-content-between mb-3 bg-gradient-primary text-white p-2 rounded-3 shadow-sm" style="background: linear-gradient(45deg, #4e73df, #224abe);">
+                <h5 class="mb-0 px-2 fw-bold"><i class="fas fa-tools me-2"></i> Kategori: Peralatan Kerja</h5>
+                <span id="badge-count-kerja" class="badge bg-white text-primary fw-bold">0 Item</span>
+              </div>
+              <div class="table-responsive shadow-sm rounded-3">
+                <table class="table table-hover align-middle custom-table-modern mb-0">
+                  <thead class="bg-dark text-white text-uppercase small tracking-wider">
+                    <tr>
+                      <th width="5%" class="text-center">No</th>
+                      <th width="20%">Nama Barang</th>
+                      <th width="8%" class="text-center">Satuan</th>
+                      <th width="10%" class="text-center">Vol Kontrak</th>
+                      <th width="8%" class="text-center">Realisasi</th>
+                      <th width="13%" class="text-center">Tgl Penyerahan</th>
+                      <th width="13%" class="text-center">Lifetime</th>
+                      <th width="10%">Keterangan</th>
+                      <th width="10%">Penerima</th>
+                      <th width="5%" class="text-center">Foto</th>
+                      <th width="5%" class="text-center">Bukti</th>
+                    </tr>
+                  </thead>
+                  <tbody id="alk-tbody-kerja" class="bg-white">
+                    <tr><td colspan="11" class="text-center py-4 text-muted">Silahkan pilih kriteria unit dan tim.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <div class="d-flex align-items-center justify-content-between mb-3 text-white p-2 rounded-3 shadow-sm" style="background: linear-gradient(45deg, #e74a3b, #be2617);">
+                <h5 class="mb-0 px-2 fw-bold"><i class="fas fa-hard-hat me-2"></i> Kategori: Peralatan K3 (APD)</h5>
+                <span id="badge-count-k3" class="badge bg-white text-danger fw-bold">0 Item</span>
+              </div>
+              <div class="table-responsive shadow-sm rounded-3">
+                <table class="table table-hover align-middle custom-table-modern mb-0">
+                  <thead class="bg-dark text-white text-uppercase small tracking-wider">
+                    <tr>
+                      <th width="5%" class="text-center">No</th>
+                      <th width="20%">Nama Barang</th>
+                      <th width="8%" class="text-center">Satuan</th>
+                      <th width="10%" class="text-center">Vol Kontrak</th>
+                      <th width="8%" class="text-center">Realisasi</th>
+                      <th width="13%" class="text-center">Tgl Penyerahan</th>
+                      <th width="13%" class="text-center">Lifetime</th>
+                      <th width="10%">Keterangan</th>
+                      <th width="10%">Penerima</th>
+                      <th width="5%" class="text-center">Foto</th>
+                      <th width="5%" class="text-center">Bukti</th>
+                    </tr>
+                  </thead>
+                  <tbody id="alk-tbody-k3" class="bg-white">
+                    <tr><td colspan="11" class="text-center py-4 text-muted">Silahkan pilih kriteria unit dan tim.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div id="alk-loading-state" class="d-none text-center my-1">
+            <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
+            <p class="mt-3 text-muted fw-bold">Sedang memproses...",</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="temp-StokOpname">
+        <div class="card border-0 shadow-sm p-4">
+          <h4 class="fw-bold color-primary mb-4">Stok Opname Barang</h4>
+          
+          <div class="row g-3">
+            <div class="col-md-6">
+              <div class="p-3 border rounded bg-light">
+                <label class="fw-bold mb-2">Langkah 1: Persiapan</label><br>
+                <button class="btn btn-primary-pro btn-pro mb-2" onclick="downloadTemplateSO()">
+                  <i class="fas fa-file-excel me-2"></i> Download Template Excel
+                </button>
+                <small class="text-muted">*Gunakan template resmi agar No Item terbaca sistem.</small>
+              </div>
+            </div>
+            
+            <div class="col-md-6">
+              <div class="p-3 border rounded bg-light">
+                <label class="fw-bold mb-2">Langkah 2: Upload Data</label>
+                <div class="mb-2">
+                  <label class="small">Pilih Gudang:</label>
+                  <select id="so-select-gudang" class="form-select pro-input"></select>
+                </div>
+                <div class="mb-2">
+                  <label class="small">Tanggal Stok Opname:</label>
+                  <input type="date" id="so-tgl" class="form-control pro-input">
+                </div>
+                <div class="mb-3">
+                  <label class="small">File Hasil Opname:</label>
+                  <input type="file" id="so-file" class="form-control pro-input" accept=".xlsx, .xls">
+                </div>
+                <button class="btn btn-success btn-pro" onclick="prosesUploadSO()">
+                  <i class="fas fa-save me-2"></i> Simpan Stok Opname
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TEMPLATE MENU BARU: UTILITY CETAK QR MANDIRI -->
+      <div id="temp-CetakMandiri" style="display: none;">
+        <div class="card border-0 shadow-sm p-4">
+          
+          <div class="d-flex justify-content-between align-items-center mb-4 border-bottom pb-3">
+            <h4 class="fw-bold text-primary mb-0">
+              <i class="fas fa-qrcode me-2"></i> Alat Cetak QR Koli Mandiri (Multi-Dokumen)
+            </h4>
+            <button class="btn btn-danger btn-sm" onclick="resetFormCetakMandiri()">
+              <i class="fas fa-trash-alt me-1"></i> Bersihkan Form
+            </button>
+          </div>
+
+          <div class="bg-light p-3 rounded mb-4 shadow-inner border">
+            <h5 class="fw-bold text-secondary mb-3"><i class="fas fa-plus me-1"></i> Input Detail Item Barang</h5>
+            
+            <div class="row g-3 mb-3">
+              <div class="col-md-4">
+                <label class="small fw-bold mb-1">Gudang Penyimpanan</label>
+                <select id="mandiri-gudang" class="form-select form-select-sm"></select>
+              </div>
+              <div class="col-md-4">
+                <label class="small fw-bold mb-1">Tanggal Terima</label>
+                <input type="date" id="mandiri-tgl-terima" class="form-control form-control-sm">
+              </div>
+              <div class="col-md-4">
+                <label class="small fw-bold mb-1">Fungsi / Bidang</label>
+                <select id="mandiri-fungsi" class="form-select form-select-sm">
+                  <option value="">- Pilih Bidang -</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="row g-3 mb-3">
+              <div class="col-md-4">
+                <label class="small fw-bold mb-1">Diterima Dari (Mitra)</label>
+                <select id="mandiri-mitra" class="form-select form-select-sm">
+                  <option value="">- Pilih Mitra -</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="small fw-bold mb-1">No. Kontrak (Input Manual)</label>
+                <input type="text" id="mandiri-kontrak" class="form-control form-control-sm" placeholder="Ketik nomor kontrak...">
+              </div>
+              <div class="col-md-4">
+                <label class="small fw-bold mb-1">Tanggal Kontrak</label>
+                <input type="date" id="mandiri-tgl-kontrak" class="form-control form-control-sm">
+              </div>
+            </div>
+
+            <div class="row g-3 mb-4">
+              <div class="col-md-5">
+                <label class="small fw-bold mb-1">Nama Barang (Item Description)</label>
+                <select id="mandiri-nama" class="form-select form-select-sm" onchange="handlePilihBarangMandiri()">
+                  <option value="">-- Pilih Barang --</option>
+                </select>
+              </div>
+              <div class="col-md-4">
+                <label class="small fw-bold mb-1">No. Item / Satuan</label>
+                <div class="input-group input-group-sm">
+                  <input type="text" id="mandiri-noitem" class="form-control bg-white" readonly placeholder="No Item">
+                  <input type="text" id="mandiri-satuan" class="form-control bg-white text-center" readonly placeholder="Satuan" style="max-width: 90px;">
+                </div>
+              </div>
+              <div class="col-md-3">
+                <label class="small fw-bold mb-1">Total Qty</label>
+                <input type="number" id="mandiri-qty" class="form-control form-control-sm text-center fw-bold" min="1" placeholder="0">
+              </div>
+            </div>
+
+            <div class="d-flex justify-content-end border-top pt-2">
+              <button class="btn btn-primary btn-sm px-4 fw-bold shadow-sm" onclick="tambahItemKeDaftarCetak()">
+                <i class="fas fa-plus me-1"></i> Masukkan Antrean Cetak
+              </button>
+            </div>
+
+          </div>
+
+          <h5 class="fw-bold text-secondary mb-3"><i class="fas fa-boxes me-1"></i> Pengaturan Pembagian Koli & Jumlah</h5>
+          <div id="wrapperDaftarCetakMandiri">
+            <div class="text-center text-muted py-4 border rounded bg-white">
+              Belum ada barang dimasukkan. Silakan isi form di atas, Boss.
+            </div>
+          </div>
+
+          <div class="text-center mt-4 border-top pt-3">
+            <button class="btn btn-success btn-lg px-5 shadow-lg fw-bold" onclick="eksekusiPrintMandiriZebra()">
+              <i class="fas fa-print me-2"></i> CETAK QR SEKARANG
+            </button>
+          </div>
+
+        </div>
+      </div>
+
+      <div id="temp-MasterData">
+        <div class="card border-0 shadow-sm p-4">
+          <div class="d-flex justify-content-between align-items-center mb-4">
+            <h4 id="master-title" class="fw-bold color-primary m-0"></h4>
+            <div id="master-btn-container"></div>
+          </div>
+          
+          <div class="position-relative mb-4">
+            <i class="fas fa-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted"></i>
+            <input type="text" id="master-search-box" class="form-control pro-input ps-5" placeholder="Cari data..." onkeyup="searchMaster()">
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-hover align-middle" id="master-table">
+              <thead id="master-table-head" class="table-dark header-dinamis text-nowrap"></thead>
+              <tbody id="master-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <?!= include('Dashboard'); ?>
+    <?!= include('InputPenerimaan'); ?>
+    <?!= include('InputPengembalian'); ?>
+    <?!= include('InputPemakaian'); ?>
+    <?!= include('TransferAntarGudang'); ?>
+    <?!= include('MonitoringPenerimaan'); ?>
+    <?!= include('MonitoringPengembalian'); ?>
+    <?!= include('MonitoringPermintaan'); ?>
+    <?!= include('MonitoringPemakaian'); ?>
+    <?!= include('MonitoringTUG8'); ?>
+    <?!= include('MonitoringPersediaan&ROP'); ?>
+    <?!= include('MonitoringAlatkerja&APD'); ?>
+    <?!= include('BuatQRCode'); ?>
+    <?!= include('JS'); ?>
+  </body>
+</html>

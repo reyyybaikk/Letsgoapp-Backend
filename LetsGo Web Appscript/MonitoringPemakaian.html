@@ -1,0 +1,268 @@
+<script>
+// ==========================================
+// 6. MENU PEMAKAIAN (TUG9)
+// ==========================================
+let currentPemakaianData = [];
+let sortDirPg = {};
+
+// Inisialisasi memori penampung grup yang terbuka untuk Pemakaian (TUG-9)
+if (!window.OPENED_TUG9_GROUPS) {
+  window.OPENED_TUG9_GROUPS = {};
+}
+
+function initPemakaian() {
+  document.getElementById('pg-tgl-awal').value = "";
+  document.getElementById('pg-tgl-akhir').value = "";
+  document.getElementById('pg-search-box').value = "";
+  loadPemakaianData(true);
+}
+
+function loadPemakaianData(isInitial = false) {
+  const t1 = isInitial ? "" : document.getElementById('pg-tgl-awal').value;
+  const t2 = isInitial ? "" : document.getElementById('pg-tgl-akhir').value;
+
+  showLoading(true);
+  google.script.run.withSuccessHandler(data => {
+    showLoading(false);
+    if (!data || data.error) {
+      renderPemakaianTable([]);
+      return;
+    }
+    currentPemakaianData = data;
+    renderPemakaianTable(data);
+  }).getPemakaian(t1, t2);
+}
+
+// Fungsi pembantu format tanggal Indonesia (GMT+8)
+function formatTanggalIndoPemakaian(tglStr) {
+  if (!tglStr) return "-";
+  // Asumsi format input: "dd/mm/yyyy"
+  const parts = tglStr.split('/');
+  if (parts.length !== 3) return tglStr;
+  
+  const bulanIndo = [
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+  ];
+  
+  const tgl = parseInt(parts[0], 10);
+  const bln = parseInt(parts[1], 10) - 1;
+  const thn = parts[2];
+  
+  if (isNaN(tgl) || isNaN(bln) || bln < 0 || bln > 11) return tglStr;
+  return `${tgl} ${bulanIndo[bln]} ${thn}`;
+}
+
+// Fungsi Pengendali Buka Tutup Accordion TUG-9
+function toggleTUG9Group(groupId) {
+  window.OPENED_TUG9_GROUPS[groupId] = !window.OPENED_TUG9_GROUPS[groupId];
+  
+  const elements = document.getElementsByClassName(groupId);
+  const icon = document.getElementById('icon-pg-' + groupId);
+  const isExpanded = window.OPENED_TUG9_GROUPS[groupId];
+  
+  // Ubah icon chevron
+  if (icon) {
+    if (isExpanded) {
+      icon.className = "fas fa-chevron-down text-secondary me-3 mt-1";
+    } else {
+      icon.className = "fas fa-chevron-right text-secondary me-3 mt-1";
+    }
+  }
+  
+  // Sembunyikan atau munculkan elemen anak beserta sub-header kolomnya
+  for (let i = 0; i < elements.length; i++) {
+    if (isExpanded) {
+      elements[i].classList.remove('d-none');
+    } else {
+      elements[i].classList.add('d-none');
+    }
+  }
+}
+
+function renderPemakaianTable(data) {
+  const tbody = document.getElementById('pg-table-body');
+  const tfoot = document.getElementById('pg-table-foot');
+  const thead = document.getElementById('pg-table-head');
+  const msg = document.getElementById('pg-no-data-msg');
+  
+  if (!tbody) return;
+  tbody.innerHTML = "";
+  if (tfoot) tfoot.innerHTML = "";
+  
+  // Dikosongkan karena beralih ke sub-header per kelompok accordion
+  if (thead) thead.innerHTML = "";
+
+  if (!data || data.length === 0) {
+    msg.classList.remove('d-none');
+    return;
+  }
+  msg.classList.add('d-none');
+
+  // --- PROSES PENGELOMPOKAN BERDASARKAN NOTUG9 ---
+  const groupedData = data.reduce((acc, item) => {
+    const key = item.noTug9 || "TANPA-NOMOR";
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(item);
+    return acc;
+  }, {});
+
+  let totalJumlahKeseluruhan = 0;
+  let totalRpKeseluruhan = 0;
+
+  // Loop setiap kelompok TUG-9
+  for (const noTug9 in groupedData) {
+    const items = groupedData[noTug9];
+    const firstItem = items[0];
+    
+    // Hitung total kuantitas & nominal per grup
+    let totalJumlahGrup = 0;
+    let totalRpGrup = 0;
+    items.forEach(it => {
+      totalJumlahGrup += it.jumlah;
+      totalRpGrup += it.total;
+      totalJumlahKeseluruhan += it.jumlah;
+      totalRpKeseluruhan += it.total;
+    });
+
+    // Ekstrak tahun dari teks tanggal (contoh: "24/05/2026" diambil index ke-2)
+    const tahunTUG = firstItem.tanggal ? firstItem.tanggal.split('/')[2] : new Date().getFullYear();
+    const tglFormatted = formatTanggalIndoPemakaian(firstItem.tanggal);
+
+    // Format No TUG-9 Lengkap pesanan user
+    const formatNoTUG9Lengkap = `${noTug9}/TUG-9/UP.KAL2/PLNND/${tahunTUG}`;
+
+    // Buat ID unik enkripsi aman untuk penanda class elemen bauran accordion
+    const groupUniqueId = 'tug9-' + btoa(noTug9).replace(/=/g, "");
+    const isExpanded = window.OPENED_TUG9_GROUPS[groupUniqueId] === true;
+    const displayClass = isExpanded ? "" : "d-none";
+    const iconClass = isExpanded ? "fa-chevron-down" : "fa-chevron-right";
+
+    // Sisipkan link PDF biru ke format nomor lengkap jika tersedia
+    const linkNoTUG = firstItem.pdf 
+      ? `<a href="${firstItem.pdf}" target="_blank" onclick="event.stopPropagation();" class="text-decoration-none fw-bold text-primary" style="font-size: 14px;"><i class="fas fa-external-link-alt me-1"></i>${formatNoTUG9Lengkap}</a>`
+      : `<span class="fw-bold text-dark" style="font-size: 14px;">${formatNoTUG9Lengkap}</span>`;
+
+    // --- 1. BARIS HEADER GRUP AKORDEON (3 KOLOM BESAR) ---
+    const trHeader = document.createElement('tr');
+    trHeader.className = "group-header table-light border-bottom border-2";
+    trHeader.style.cursor = "pointer";
+    trHeader.onclick = () => toggleTUG9Group(groupUniqueId);
+    
+    trHeader.innerHTML = `
+      <!-- KOLOM 1: DETAIL DATA TUG9 -->
+      <td colspan="3" class="p-3 align-top border-end" style="width: 40%;">
+        <div class="d-flex align-items-start">
+          <i class="fas ${iconClass} text-secondary me-3 mt-1" id="icon-pg-${groupUniqueId}"></i>
+          <div>
+            <div class="mb-1">${linkNoTUG}</div>
+            <div class="text-muted small mb-1" style="font-weight: 500;"><i class="far fa-calendar-alt me-1"></i> ${tglFormatted}</div>
+            <div class="fw-bold text-secondary small mb-1"><i class="fas fa-warehouse me-1"></i> ${firstItem.gudang || '-'}</div>
+            <div class="text-muted small"><i class="fas fa-user-check me-1"></i> Diserahkan oleh: ${firstItem.diserahkan || '-'}</div>
+          </div>
+        </div>
+      </td>
+      <!-- KOLOM 2: UNIT PENERIMA -->
+      <td colspan="4" class="p-3 align-top border-end" style="width: 40%;">
+        <div>
+          <span class="badge bg-info text-dark mb-1">${firstItem.tujuan || '-'}</span>
+          <div class="text-muted small mb-1" style="font-style: italic;"><i class="fas fa-file-alt me-1"></i> Dasar Permintaan: ${firstItem.dasar || '-'}</div>
+          <div class="fw-bold text-dark small text-truncate mb-1" style="max-width: 380px;" title="${firstItem.fungsi} - ${firstItem.pekerjaan}">
+            <i class="fas fa-cog me-1"></i> ${firstItem.fungsi || '-'} - ${firstItem.pekerjaan || '-'}
+          </div>
+          <div class="text-muted small"><i class="fas fa-user me-1"></i> Penerima: ${firstItem.penerima || '-'}</div>
+        </div>
+      </td>
+      <!-- KOLOM 3: AKSI UTAMA & RINGKASAN HARGA -->
+      <td colspan="1" class="p-3 align-top" style="width: 20%;">
+        <div class="d-flex flex-column justify-content-between h-100 gap-2">
+          <div class="d-flex flex-wrap gap-1 justify-content-start">
+            <!-- AKSI FOTO -->
+            ${firstItem.foto ? `
+              <a href="${firstItem.foto}" target="_blank" onclick="event.stopPropagation();" class="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1 py-1 px-2">
+                <i class="fas fa-camera"></i> <span style="font-size: 11px; font-weight: 600;">Lihat Foto</span>
+              </a>
+            ` : ''}
+          </div>
+          <div class="text-end mt-2">
+            <small class="text-muted d-block" style="font-size: 9px; letter-spacing: 0.5px;">TOTAL GRUP (${items.length} ITEM)</small>
+            <span class="fw-bold text-success" style="font-size: 14px;">Rp ${totalRpGrup.toLocaleString('id-ID')}</span>
+          </div>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(trHeader);
+
+    // --- 2. BARIS KOLOM HEADER DETAILS SUB-ITEM ---
+    const trSubHead = document.createElement('tr');
+    trSubHead.className = `${groupUniqueId} ${displayClass} table-dark small fw-bold text-uppercase`;
+    trSubHead.innerHTML = `
+      <td style="width: 50px;" class="text-center">#</td>
+      <td style="min-width: 220px;">Nama Barang</td>
+      <td class="text-center">No Item</td>
+      <td class="text-center">Satuan</td>
+      <td class="text-center">Jumlah</td>
+      <td>Keterangan</td>
+      <td class="text-end">Harga Satuan</td>
+      <td class="text-end">Total Rupiah</td>
+    `;
+    tbody.appendChild(trSubHead);
+
+    // --- 3. BARIS DETAIL DATA LIST BARANG ---
+    items.forEach((row, idx) => {
+      const trItem = document.createElement('tr');
+      trItem.className = `${groupUniqueId} ${displayClass} bg-white border-bottom`;
+      trItem.innerHTML = `
+        <td class="text-center text-muted small align-middle">${idx + 1}</td>
+        <td class="fw-bold small text-secondary align-middle">${row.namaBarang}</td>
+        <td class="text-center small align-middle">${row.noItem}</td>
+        <td class="text-center small align-middle">${row.satuan}</td>
+        <td class="text-center small fw-bold text-primary align-middle">${row.jumlah.toLocaleString('id-ID')}</td>
+        <td class="small text-muted align-middle" style="max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${row.keterangan || ''}">
+          ${row.keterangan || '-'}
+        </td>
+        <td class="text-end small align-middle">Rp ${row.harga.toLocaleString('id-ID')}</td>
+        <td class="text-end small fw-bold text-dark align-middle">Rp ${row.total.toLocaleString('id-ID')}</td>
+      `;
+      tbody.appendChild(trItem);
+    });
+  }
+
+  // --- FOOTER TOTAL KESELURUHAN ---
+  if (tfoot) {
+    tfoot.innerHTML = `
+      <tr class="table-dark">
+        <td colspan="4" class="text-end fw-bold">TOTAL PEMAKAIAN KESELURUHAN</td>
+        <td class="text-center fw-bold">${totalJumlahKeseluruhan.toLocaleString('id-ID')}</td>
+        <td colspan="2"></td>
+        <td class="text-end fw-bold">Rp ${totalRpKeseluruhan.toLocaleString('id-ID')}</td>
+      </tr>
+    `;
+  }
+}
+
+function searchPemakaian() {
+  const keyword = document.getElementById('pg-search-box').value.toLowerCase().trim();
+  
+  // Proses pencarian data array
+  const filtered = currentPemakaianData.filter(item => {
+    return Object.values(item).some(val => String(val).toLowerCase().includes(keyword));
+  });
+
+  // Jika keyword aktif, paksa otomatis unhide semua grup pencarian yang cocok
+  if (keyword !== "") {
+    window.OPENED_TUG9_GROUPS = {}; // reset state
+    filtered.forEach(item => {
+      if (item.noTug9) {
+        const groupUniqueId = 'tug9-' + btoa(item.noTug9).replace(/=/g, "");
+        window.OPENED_TUG9_GROUPS[groupUniqueId] = true;
+      }
+    });
+  } else {
+    // Kosongkan dan sembunyikan kembali saat search kosong
+    window.OPENED_TUG9_GROUPS = {};
+  }
+
+  renderPemakaianTable(filtered);
+}
+</script>

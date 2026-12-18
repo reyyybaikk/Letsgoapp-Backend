@@ -52,6 +52,9 @@ type Transaction struct {
 	// Alur tanda tangan TUG-9 versi 2.
 	Tug9WorkflowVersion *int16  `gorm:"type:smallint" json:"tug9_workflow_version,omitempty"`
 	Tug9WorkflowStage   *string `gorm:"type:text" json:"tug9_workflow_stage,omitempty"`
+	// Alur tanda tangan TUG-10 versi 2.
+	Tug10WorkflowVersion *int16  `gorm:"type:smallint" json:"tug10_workflow_version,omitempty"`
+	Tug10WorkflowStage   *string `gorm:"type:text" json:"tug10_workflow_stage,omitempty"`
 	// Alur tanda tangan TUG-8 versi 2.
 	Tug8WorkflowVersion *int16  `gorm:"type:smallint" json:"tug8_workflow_version,omitempty"`
 	Tug8WorkflowStage   *string `gorm:"type:text" json:"tug8_workflow_stage,omitempty"`

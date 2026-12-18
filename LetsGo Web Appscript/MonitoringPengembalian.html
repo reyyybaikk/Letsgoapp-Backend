@@ -1,0 +1,294 @@
+<script>
+// ==========================================
+// MENU PENGEMBALIAN/RETURN (TUG10)
+// ==========================================
+let currentPengembalianData = [];
+
+function initPengembalian() {
+  document.getElementById('pn-tgl-awal').value = "";
+  document.getElementById('pn-tgl-akhir').value = "";
+  document.getElementById('pn-search-box').value = "";
+  loadPengembalianData(true);
+}
+
+function loadPengembalianData(isInitial = false) {
+  const t1 = isInitial ? "" : document.getElementById('pn-tgl-awal').value;
+  const t2 = isInitial ? "" : document.getElementById('pn-tgl-akhir').value;
+
+  showLoading(true);
+  google.script.run.withSuccessHandler(data => {
+    showLoading(false);
+    if (!data || data.error) {
+      renderPengembalianTable([]);
+      return;
+    }
+    currentPengembalianData = data;
+    renderPengembalianTable(data);
+  }).getPengembalian(t1, t2);
+}
+
+function renderPengembalianTable(data) {
+  const tbody = document.getElementById('pn-table-body');
+  const tfoot = document.getElementById('pn-table-foot');
+  const thead = document.getElementById('pn-table-head');
+  const msg = document.getElementById('pn-no-data-msg');
+  
+  if (!tbody) return;
+  tbody.innerHTML = "";
+  if (tfoot) tfoot.innerHTML = "";
+
+  // JIKA DATA MEMANG KOSONG, MUNCULKAN PESAN ERROR
+  if (!data || data.length === 0) {
+    msg.classList.remove('d-none');
+    return;
+  }
+  msg.classList.add('d-none');
+
+  // Pastikan memori global terdefinisi agar tidak undefined saat pertama kali load
+  if (!window.OPENED_PN_GROUPS) window.OPENED_PN_GROUPS = {};
+
+  // Pengelompokan data berdasarkan NoTUG10
+  const groupedData = {};
+  data.forEach(row => {
+    // Ambil angka murninya saja sebagai key pengelompokan
+    const key = row.noTUG10 ? String(row.noTUG10).trim() : "TANPA-NOMOR";
+    if (!groupedData[key]) {
+      groupedData[key] = [];
+    }
+    groupedData[key].push(row);
+  });
+
+  let totalJumlah = 0;
+  let totalRp = 0;
+
+  // Lakukan perulangan untuk setiap group No TUG
+  Object.keys(groupedData).forEach(noTUG10Key => {
+    const items = groupedData[noTUG10Key];
+    const firstRow = items[0];
+
+    // Hitung total di dalam grup ini
+    let subTotalRp = 0;
+    items.forEach(item => {
+      totalJumlah += item.jumlah;
+      totalRp += item.total;
+      subTotalRp += item.total;
+    });
+
+    // Generate ID unik untuk class accordion berdasarkan nomor angka murni
+    const groupUniqueId = 'group-pn-' + btoa(noTUG10Key).replace(/=/g, "").substring(0, 10);
+
+    // Cek status memori apakah otomatis terbuka (efek dari search box)
+    const isGroupOpen = window.OPENED_PN_GROUPS[groupUniqueId] === true;
+    const displayClass = isGroupOpen ? "" : "d-none";
+    const iconClass = isGroupOpen ? "fa-chevron-down" : "fa-chevron-right";
+
+    // Format nomor dokumen TUG10 saja.
+    // Gunakan tahun dari backend; fallback ke tahun pada tanggal jika belum tersedia.
+    const tahunTUG = firstRow.tahun ||
+      (firstRow.tanggal ? String(firstRow.tanggal).split(' ').pop() : new Date().getFullYear());
+    const formatNoTUG10Lengkap = `${noTUG10Key}/TUG-10/UP.KAL2/PLNND/${tahunTUG}`;
+
+    // Tautkan nomor TUG10 ke PDF TUG10 jika dokumen sudah tersedia.
+    const linkTug10 = firstRow.pdftug10
+      ? `<a href="${firstRow.pdftug10}" target="_blank" onclick="event.stopPropagation();" class="text-decoration-none fw-bold text-primary" style="font-size: 14px;"><i class="fas fa-external-link-alt me-1"></i>${formatNoTUG10Lengkap}</a>`
+      : `<span class="fw-bold text-dark" style="font-size: 14px;">${formatNoTUG10Lengkap}</span>`;
+
+    // 1. BARIS INDUK UTAMA (Selalu Kelihatan)
+    const masterTr = document.createElement('tr');
+    masterTr.className = "table-light fw-bold border-bottom-2";
+    masterTr.style.cursor = "pointer";
+    masterTr.title = "Klik untuk Buka/Tutup Item Barang";
+    masterTr.setAttribute('onclick', `togglePengembalianGroup('${groupUniqueId}')`);
+
+    masterTr.innerHTML = `
+      <td class="p-3" colspan="2">
+        <div class="d-flex align-items-start gap-2">
+          <i class="fas ${iconClass} text-secondary mt-1 toggle-icon-${groupUniqueId}"></i>
+          <div>
+            <div class="mb-1 text-truncate" style="max-width: 420px;" title="${formatNoTUG10Lengkap}">${linkTug10}</div>
+            <div class="small text-secondary mb-1" style="font-weight: 500;"><i class="far fa-calendar-alt me-1"></i>${firstRow.tanggal}</div>
+            <div class="small text-dark fw-normal"><i class="fas fa-warehouse me-1 text-muted"></i>${firstRow.gudang}</div>
+            <div class="small text-muted fw-normal"><i class="fas fa-user-check me-1"></i>${firstRow.periksa || '-'}</div>
+          </div>
+        </div>
+      </td>
+      
+      <td class="p-3 align-top" colspan="3">
+        <div class="fw-bold text-dark mb-1">
+          <i class="fas fa-building me-1 text-primary"></i>${firstRow.unit || '-'}
+        </div>
+        <div class="small text-secondary mb-1">
+          <i class="fas fa-briefcase me-1"></i>${firstRow.pekerjaan || '-'}
+        </div>
+        <div class="small text-muted fw-normal mt-1 bg-white p-1 rounded border" style="font-style: italic;">
+          <i class="fas fa-cog me-1"></i>${firstRow.fungsi || '-'}
+        </div>
+      </td>
+      
+      <td class="p-3 align-top text-center" colspan="2" onclick="event.stopPropagation();">
+        <div class="d-flex flex-column gap-2 align-items-center justify-content-center">
+          ${firstRow.fotoBarang ? `<a href="${firstRow.fotoBarang}" target="_blank" class="btn btn-sm btn-outline-primary w-75 text-start"><i class="fas fa-camera me-2"></i>Lihat Foto Barang</a>` : '<button class="btn btn-sm btn-light w-75 text-start" disabled><i class="fas fa-camera me-2"></i>Foto Barang (-)</button>'}
+          <button type="button" class="btn btn-sm btn-success btn-print-zebra w-75 text-start" onclick='printToZebra(${JSON.stringify(firstRow)}, "Pengembalian")'>
+            <i class="fas fa-qrcode me-2"></i>Cetak QR
+          </button>
+        </div>
+        <div class="text-end mt-2 px-3">
+          <span class="text-muted small" style="font-size: 11px;">Grup Total: </span>
+          <span class="text-success fw-bold">Rp ${subTotalRp.toLocaleString('id-ID')}</span>
+        </div>
+      </td>
+    `;
+    tbody.appendChild(masterTr);
+
+    // 2. BARIS KOLOM SUB-HEADER ITEM
+    const subHeaderTr = document.createElement('tr');
+    subHeaderTr.className = `${groupUniqueId} ${displayClass} table-dark small fw-bold text-uppercase text-center`;
+    subHeaderTr.innerHTML = `
+      <td class="ps-4 text-start">Nama Barang</td>
+      <td>No Item</td>
+      <td>Satuan</td>
+      <td>Jumlah</td>
+      <td>Kondisi</td>
+      <td>Harga Satuan</td>
+      <td>Total Rupiah</td>
+    `;
+    tbody.appendChild(subHeaderTr);
+
+    // 3. BARIS DETAIL LIST BARANG
+    items.forEach(row => {
+      const itemTr = document.createElement('tr');
+      itemTr.className = `${groupUniqueId} ${displayClass} bg-white border-bottom small text-center`;
+      itemTr.innerHTML = `
+        <td class="ps-4 text-start align-middle fw-bold text-secondary">
+          <i class="fas fa-cube me-2 text-muted"></i>${row.namaBarang}
+        </td>
+        <td class="align-middle fw-bold text-dark">${row.noItem}</td>
+        <td class="align-middle">${row.satuan}</td>
+        <td class="align-middle">
+          <span class="badge bg-light text-dark border px-2 py-1">${row.jumlah.toLocaleString('id-ID')}</span>
+        </td>
+        <td class="align-middle text-start text-truncate" style="max-width: 150px;" title="${row.kondisi}">
+          ${row.kondisi || '-'}
+        </td>
+        <td class="align-middle text-end">Rp ${row.harga.toLocaleString('id-ID')}</td>
+        <td class="align-middle text-end fw-bold text-primary">Rp ${row.total.toLocaleString('id-ID')}</td>
+      `;
+      tbody.appendChild(itemTr);
+    });
+  });
+
+  // Footer Total Akumulatif Keseluruhan
+  if (tfoot) {
+    tfoot.innerHTML = `
+      <tr class="table-dark text-white fw-bold">
+        <td class="p-3" colspan="4">TOTAL MONITORING PENGEMBALIAN</td> 
+        <td class="p-3 text-center" colspan="1">Total Kuantitas: ${totalJumlah.toLocaleString('id-ID')} Item</td>
+        <td class="p-3 text-end text-warning" colspan="2" style="font-size: 15px;">Rp ${totalRp.toLocaleString('id-ID')}</td>
+      </tr>
+    `;
+  }
+}
+
+// Handler Buka Tutup yang disempurnakan dengan state memory
+function togglePengembalianGroup(className) {
+  const elements = document.getElementsByClassName(className);
+  const icon = document.querySelector('.toggle-icon-' + className);
+  
+  if (elements.length === 0) return;
+  if (!window.OPENED_PN_GROUPS) window.OPENED_PN_GROUPS = {};
+  
+  const isHidden = elements[0].classList.contains('d-none');
+  
+  for (let i = 0; i < elements.length; i++) {
+    if (isHidden) {
+      elements[i].classList.remove('d-none');
+    } else {
+      elements[i].classList.add('d-none');
+    }
+  }
+
+  // Simpan status manual klik ke state memori window
+  window.OPENED_PN_GROUPS[className] = isHidden;
+
+  if (icon) {
+    if (isHidden) {
+      icon.className = `fas fa-chevron-down text-secondary mt-1 toggle-icon-${className}`;
+    } else {
+      icon.className = `fas fa-chevron-right text-secondary mt-1 toggle-icon-${className}`;
+    }
+  }
+}
+
+function searchPengembalian() {
+  const keyword = document.getElementById('pn-search-box').value.toLowerCase().trim();
+  
+  // 1. Jalankan filter data bawaan milik boss (mencari ke seluruh properti objek)
+  const filtered = currentPengembalianData.filter(item => {
+    return Object.values(item).some(val => String(val).toLowerCase().includes(keyword));
+  });
+
+  // 2. Jika user sedang mengetik sesuatu (keyword tidak kosong)
+  if (keyword !== "") {
+    // Kosongkan dulu status memori lama khusus saat pencarian aktif
+    window.OPENED_PN_GROUPS = {};
+    
+    // Ambil semua noTUG10 yang lolos filter, lalu set statusnya jadi TRUE (Otomatis Buka)
+    filtered.forEach(item => {
+      if (item.noTUG10) {
+        const groupUniqueId = 'group-pn-' + btoa(item.noTUG10).replace(/=/g, "").substring(0, 10);
+        window.OPENED_PN_GROUPS[groupUniqueId] = true;
+      }
+    });
+  } else {
+    // Jika kotak pencarian dihapus/kosong, reset semua grup menjadi tertutup kembali
+    window.OPENED_PN_GROUPS = {};
+  }
+
+  // 3. Render ulang tabel Pengembalian dengan data hasil filter + kondisi grup otomatis terbuka
+  renderPengembalianTable(filtered);
+}
+
+function exportPengembalianExcel() {
+  if (!currentPengembalianData || currentPengembalianData.length === 0) {
+    return Swal.fire('Data Kosong', 'Sedang mengecek Data!', 'warning');
+  }
+
+  Swal.fire({ title: 'Menyiapkan File...', didOpen: () => { Swal.showLoading() } });
+
+  setTimeout(() => {
+    try {
+      const dataToExport = currentPengembalianData.map(item => ({
+        "NoTUG10": item.noTUG10,
+        "Diterima Gudang": item.gudang,
+        "Tanggal Terima": item.tanggal,
+        "Unit": item.unit,
+        "Pekerjaan": item.pekerjaan,
+        "Fungsi": item.fungsi,
+        "Diperiksa oleh": item.periksa,
+        "Nama Barang": item.namaBarang,
+        "No Item": item.noItem,
+        "Satuan": item.satuan,
+        "Jumlah": item.jumlah,
+        "Kondisi": item.kondisi,
+        "Harga Satuan": item.harga,
+        "Total Rupiah": item.total,
+        "Bulan": item.bulan,
+        "Foto Barang": item.fotoBarang,
+        "URL PDF TUG3": item.pdftug3,
+        "URL PDF TUG10": item.pdftug10
+      }));
+
+      const ws = XLSX.utils.json_to_sheet(dataToExport);
+      ws['!cols'] = Object.keys(dataToExport[0]).map(key => ({ 
+        width: Math.min(50, Math.max(key.length, ...dataToExport.map(r => r[key]?.toString().length || 0))) 
+      }));
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Pengembalian TUG10");
+      XLSX.writeFile(wb, `TUG10_Export_${new Date().getTime()}.xlsx`);
+      Swal.fire({ icon: 'success', title: 'Export Berhasil', timer: 2000 });
+    } catch (e) { Swal.fire('Error', e.message, 'error'); }
+  }, 500);
+}
+
+</script>
