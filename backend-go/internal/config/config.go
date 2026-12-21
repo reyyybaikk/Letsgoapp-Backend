@@ -15,6 +15,7 @@ type Config struct {
 	DatabaseURL              string
 	SupabaseURL              string
 	SupabaseServiceKey       string
+	SupabaseJWTSecret        string
 	JWTSecret                string
 	CorsOrigins              string
 	TrustedProxies           string
@@ -48,6 +49,7 @@ func LoadConfig() *Config {
 		DatabaseURL:              getEnv("DATABASE_URL", ""),
 		SupabaseURL:              getEnv("SUPABASE_URL", ""),
 		SupabaseServiceKey:       getEnv("SUPABASE_SERVICE_ROLE_KEY", ""),
+		SupabaseJWTSecret:        getEnv("SUPABASE_JWT_SECRET", ""),
 		JWTSecret:                getEnv("JWT_SECRET", ""),
 		CorsOrigins:              getEnv("CORS_ORIGINS", ""),
 		TrustedProxies:           getEnv("TRUSTED_PROXIES", ""),

@@ -138,6 +138,11 @@ func main() {
 
 		// Auth Self & Admin
 		protected.GET("/auth/me", authH.GetMe)
+		protected.GET(
+			"/auth/supabase-token",
+			middleware.NewRequestRateLimiter(12, time.Minute, 10000).Middleware(),
+			authH.GetSupabaseAccessToken,
+		)
 		protected.POST("/auth/change-password", authH.ChangePassword)
 		protected.POST("/auth/provision-warehouse-officers", middleware.RequireRoles("admin"), authH.ProvisionWarehouseOfficers)
 		protected.POST("/auth/reset-pending-warehouse-officer-passwords", middleware.RequireRoles("admin"), authH.ResetPendingWarehouseOfficerPasswords)

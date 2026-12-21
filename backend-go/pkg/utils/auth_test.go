@@ -1,6 +1,11 @@
 package utils
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
 
 func TestJWTIncludesAdditionalRolesAndGlobalWarehouseAccess(t *testing.T) {
 	const secret = "test-secret"
@@ -63,6 +68,41 @@ func TestJWTIncludesGlobalWarehouseVisibilitySeparately(t *testing.T) {
 	}
 	if claims.GlobalWarehouseAccess {
 		t.Fatal("GlobalWarehouseAccess = true; visibility must not grant action access")
+	}
+}
+
+func TestGenerateSupabaseAccessTokenUsesAuthenticatedSubjectAndShortExpiry(t *testing.T) {
+	const secret = "01234567890123456789012345678901"
+	now := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+
+	tokenString, expiresAt, err := GenerateSupabaseAccessToken("user-id", secret, now)
+	if err != nil {
+		t.Fatalf("GenerateSupabaseAccessToken() error = %v", err)
+	}
+	if expiresAt.Sub(now) != 5*time.Minute {
+		t.Fatalf("expiresAt duration = %s, want 5m", expiresAt.Sub(now))
+	}
+
+	parsed, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
+		return []byte(secret), nil
+	}, jwt.WithTimeFunc(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("jwt.Parse() error = %v", err)
+	}
+	claims, ok := parsed.Claims.(jwt.MapClaims)
+	if !ok {
+		t.Fatalf("claims type = %T, want jwt.MapClaims", parsed.Claims)
+	}
+	audience, ok := claims["aud"].([]interface{})
+	if claims["sub"] != "user-id" || claims["role"] != "authenticated" ||
+		!ok || len(audience) != 1 || audience[0] != "authenticated" {
+		t.Fatalf("claims = %#v; want authenticated subject and role", claims)
+	}
+}
+
+func TestGenerateSupabaseAccessTokenRejectsShortSecret(t *testing.T) {
+	if _, _, err := GenerateSupabaseAccessToken("user-id", "short-secret", time.Now()); err == nil {
+		t.Fatal("GenerateSupabaseAccessToken() accepted a short signing secret")
 	}
 }
 

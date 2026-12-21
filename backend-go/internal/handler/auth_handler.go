@@ -189,6 +189,50 @@ func (h *AuthHandler) GetMe(c *gin.Context) {
 	})
 }
 
+func (h *AuthHandler) GetSupabaseAccessToken(c *gin.Context) {
+	if len(h.cfg.SupabaseJWTSecret) < 32 {
+		httpx.WriteError(c, http.StatusServiceUnavailable, "supabase_read_auth_unavailable", "Akses baca langsung belum dikonfigurasi.")
+		return
+	}
+
+	val, exists := c.Get("user")
+	if !exists {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "Sesi tidak valid.")
+		return
+	}
+	claims, ok := val.(*utils.JWTClaims)
+	if !ok || claims == nil {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "Sesi tidak valid.")
+		return
+	}
+
+	userID, err := uuid.Parse(claims.ID)
+	if err != nil {
+		httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "Sesi tidak valid.")
+		return
+	}
+	var user model.User
+	if err := h.db.Select("id").Where("id = ? AND is_active = ?", userID, true).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			httpx.WriteError(c, http.StatusUnauthorized, "unauthorized", "Akun tidak aktif atau tidak ditemukan.")
+			return
+		}
+		httpx.WriteError(c, http.StatusServiceUnavailable, "supabase_read_auth_unavailable", "Akses baca langsung sementara tidak tersedia.")
+		return
+	}
+
+	now := time.Now()
+	token, expiresAt, err := utils.GenerateSupabaseAccessToken(userID.String(), h.cfg.SupabaseJWTSecret, now)
+	if err != nil {
+		httpx.WriteError(c, http.StatusServiceUnavailable, "supabase_read_auth_unavailable", "Akses baca langsung belum dapat dibuat.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"access_token": token,
+		"expires_at":   expiresAt.Unix(),
+	})
+}
+
 // ChangePasswordRequest payload untuk POST /api/auth/change-password
 type ChangePasswordRequest struct {
 	CurrentPassword string `json:"current_password" binding:"required"`

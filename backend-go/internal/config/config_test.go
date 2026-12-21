@@ -11,12 +11,16 @@ func TestLoadConfigReadsFirebaseCredentialsJSON(t *testing.T) {
 	t.Setenv("JWT_SECRET", "test-jwt-secret-with-at-least-32-characters")
 	t.Setenv("SUPABASE_URL", "")
 	t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+	t.Setenv("SUPABASE_JWT_SECRET", "test-supabase-jwt-secret-with-at-least-32-characters")
 	t.Setenv("CORS_ORIGINS", "")
 	t.Setenv("VERCEL", "")
 
 	config := LoadConfig()
 	if config.FirebaseCredentialsJSON != `{"type":"service_account"}` {
 		t.Fatal("LoadConfig() did not load FIREBASE_CREDENTIALS_JSON")
+	}
+	if config.SupabaseJWTSecret != "test-supabase-jwt-secret-with-at-least-32-characters" {
+		t.Fatal("LoadConfig() did not load SUPABASE_JWT_SECRET")
 	}
 }
 

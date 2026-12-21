@@ -73,6 +73,25 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/JsonSuccess" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/supabase-token:
+    get:
+      tags: [Auth]
+      summary: Issue a short-lived Supabase read token
+      description: Requires an active Go session. The token is read-only under database RLS and is never the Supabase service-role key.
+      responses:
+        "200":
+          description: Short-lived Supabase-compatible bearer token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, expires_at]
+                properties:
+                  access_token: { type: string }
+                  expires_at: { type: integer, format: int64 }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
   /auth/change-password:
     post:
       tags: [Auth]

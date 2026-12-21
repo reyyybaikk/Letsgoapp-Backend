@@ -156,7 +156,8 @@ func (h *MasterHandler) GetCategories(c *gin.Context) {
 }
 
 func (h *MasterHandler) GetUnits(c *gin.Context) {
-	cacheKey := "master_units"
+	warehouseID := strings.TrimSpace(c.Query("warehouse_id"))
+	cacheKey := "master_units:" + warehouseID
 	forceRefresh := strings.EqualFold(strings.TrimSpace(c.Query("refresh")), "true")
 	if !forceRefresh {
 		if cached, ok := cache.GlobalCache.Get(cacheKey); ok {
@@ -166,7 +167,11 @@ func (h *MasterHandler) GetUnits(c *gin.Context) {
 	}
 
 	var units []model.OperationalUnit
-	if err := h.db.Preload("Warehouse").Where("is_active = ?", true).Order("unit_name").Find(&units).Error; err != nil {
+	query := h.db.Preload("Warehouse").Where("is_active = ?", true)
+	if warehouseID != "" {
+		query = query.Where("warehouse_id = ?", warehouseID)
+	}
+	if err := query.Order("unit_name").Find(&units).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": err.Error()})
 		return
 	}
@@ -531,7 +536,7 @@ func (h *MasterHandler) CreateUnit(c *gin.Context) {
 		return
 	}
 
-	cache.GlobalCache.Delete("master_units")
+	cache.GlobalCache.DeletePrefix("master_units:")
 	invalidateAnalytics()
 
 	c.JSON(http.StatusCreated, gin.H{

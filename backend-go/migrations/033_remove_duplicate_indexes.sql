@@ -1,0 +1,10 @@
+DROP INDEX IF EXISTS public.idx_inventories_reorder_procurement;
+DROP INDEX IF EXISTS public.idx_inventories_safety_check;
+DROP INDEX IF EXISTS public.idx_inventories_wh_item;
+DROP INDEX IF EXISTS public.uq_inventories_warehouse_item;
+DROP INDEX IF EXISTS public.idx_stock_opname_items_parent;
+DROP INDEX IF EXISTS public.idx_stock_opnames_wh_date;
+DROP INDEX IF EXISTS public.idx_transaction_items_tx;
+DROP INDEX IF EXISTS public.idx_tx_items_tx_id;
+DROP INDEX IF EXISTS public.idx_tx_items_item_id;
+DROP INDEX IF EXISTS public.idx_officers_warehouse_active;

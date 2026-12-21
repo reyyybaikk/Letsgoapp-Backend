@@ -126,6 +126,32 @@ func GenerateJWT(id, username, role string, roles []string, roleID int, warehous
 	return token.SignedString([]byte(secret))
 }
 
+func GenerateSupabaseAccessToken(userID, secret string, now time.Time) (string, time.Time, error) {
+	if len(secret) < 32 {
+		return "", time.Time{}, errors.New("SUPABASE_JWT_SECRET must contain at least 32 characters")
+	}
+
+	expiresAt := now.Add(5 * time.Minute)
+	claims := struct {
+		Role string `json:"role"`
+		jwt.RegisteredClaims
+	}{
+		Role: "authenticated",
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   userID,
+			Audience:  jwt.ClaimStrings{"authenticated"},
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := token.SignedString([]byte(secret))
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return signed, expiresAt, nil
+}
+
 func ValidateJWT(tokenString, secret string) (*JWTClaims, error) {
 	if secret == "" {
 		return nil, errors.New("JWT secret belum dikonfigurasi")
