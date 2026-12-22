@@ -224,12 +224,12 @@ func addTUG4PLNServicesLogo(workbook *excelize.File) error {
 
 func addTUG4OrderedSignerRows(workbook *excelize.File, signers []TUG34DigitalSigner) error {
 	stageOrder := []string{
-		"approval",
 		"warehouse_head",
 		"committee_member_1",
 		"committee_member_3",
 		"committee_member_4",
 		"committee_member_5",
+		"approval",
 	}
 	byStage := make(map[string]TUG34DigitalSigner, len(signers))
 	for _, signer := range signers {
@@ -255,6 +255,7 @@ func addTUG4OrderedSignerRows(workbook *excelize.File, signers []TUG34DigitalSig
 		switch stage {
 		case "approval":
 			signer.Title = "Manager Unit Pelaksana Kalimantan 2"
+			signer.Name = "Andrian Hadi Pramono"
 		case "warehouse_head":
 			signer.Title = "TL Logistik"
 		}
@@ -290,12 +291,22 @@ func addTUG4OrderedSignerRows(workbook *excelize.File, signers []TUG34DigitalSig
 		}
 	}
 
-	for index, signer := range ordered {
-		row := 12 + index
+	otherIndex := 0
+	for _, signer := range ordered {
+		row := 12 + otherIndex
+		if signer.Stage == "approval" {
+			row = 17
+		} else {
+			otherIndex++
+		}
 		if err := workbook.SetRowHeight(tug4SheetName, row, 50); err != nil {
 			return fmt.Errorf("gagal mengatur tinggi baris penanda tangan TUG-4: %w", err)
 		}
-		if err := workbook.SetCellValue(tug4SheetName, fmt.Sprintf("A%d", row), index+1); err != nil {
+		displayIndex := row - 11
+		if signer.Stage == "approval" {
+			displayIndex = len(ordered)
+		}
+		if err := workbook.SetCellValue(tug4SheetName, fmt.Sprintf("A%d", row), displayIndex); err != nil {
 			return fmt.Errorf("gagal mengurutkan penanda tangan TUG-4: %w", err)
 		}
 		if err := workbook.SetCellValue(tug4SheetName, fmt.Sprintf("B%d", row), signer.Name); err != nil {
@@ -313,7 +324,7 @@ func addTUG4OrderedSignerRows(workbook *excelize.File, signers []TUG34DigitalSig
 			"J",
 			signer,
 			64,
-			false,
+			signer.Stage == "approval",
 		); err != nil {
 			return err
 		}

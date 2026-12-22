@@ -210,7 +210,16 @@ func TestTUG34WorkbooksEmbedOneVerificationQRCodePerDigitalSigner(t *testing.T) 
 		if err != nil {
 			t.Fatalf("buildTUG4Workbook(): %v", err)
 		}
-		assertTUG34SignerQRs(t, data, tug4SheetName, []string{"H12", "H13", "H14", "H15", "H16", "H17"}, tug4Signers)
+		tug4SignersOrdered := make([]TUG34DigitalSigner, 0, len(tug4Signers))
+		for _, stage := range []string{"warehouse_head", "committee_member_1", "committee_member_3", "committee_member_4", "committee_member_5", "approval"} {
+			for _, signer := range tug4Signers {
+				if signer.Stage == stage {
+					tug4SignersOrdered = append(tug4SignersOrdered, signer)
+					break
+				}
+			}
+		}
+		assertTUG34SignerQRs(t, data, tug4SheetName, []string{"H12", "H13", "H14", "H15", "H16", "J17"}, tug4SignersOrdered)
 		assertTUG34SignerQRsPresent(t, data, tug4SheetName, tug4Signers)
 		workbook, err := excelize.OpenReader(bytes.NewReader(data))
 		if err != nil {
@@ -218,10 +227,10 @@ func TestTUG34WorkbooksEmbedOneVerificationQRCodePerDigitalSigner(t *testing.T) 
 		}
 		defer workbook.Close()
 		for cell, want := range map[string]string{
-			"A12": "1", "B12": "Andrian Hadi Pramono", "D12": "Manager Unit Pelaksana Kalimantan 2",
-			"A13": "2", "B13": "TL Logistik - Sofyan Hartopo", "D13": "TL Logistik",
-			"A14": "3", "B14": "Anggota 1",
-			"A17": "6", "B17": "Anggota 5",
+			"A12": "1", "B12": "TL Logistik - Sofyan Hartopo", "D12": "TL Logistik",
+			"A13": "2", "B13": "Anggota 1",
+			"A16": "5", "B16": "Anggota 5",
+			"A17": "6", "B17": "Andrian Hadi Pramono", "D17": "Manager Unit Pelaksana Kalimantan 2",
 		} {
 			got, err := workbook.GetCellValue(tug4SheetName, cell)
 			if err != nil {

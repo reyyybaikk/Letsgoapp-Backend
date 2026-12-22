@@ -426,10 +426,24 @@ func (h *TransactionHandler) ConfirmDigitalSignature(c *gin.Context) {
 			return
 		}
 		if complete {
+			var refreshed model.Transaction
+			if err := h.baseTransactionQuery().First(&refreshed, "id = ?", tx.ID).Error; err != nil {
+				_ = c.Error(err)
+				c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Tanda tangan lengkap, tetapi dokumen TUG-4 belum dapat dimuat."})
+				return
+			}
+			published, err := h.publishTransaction(c, &refreshed)
+			if err != nil {
+				workflowError(c, err, "Tanda tangan lengkap, tetapi PDF TUG-4 belum dapat diterbitkan otomatis.")
+				return
+			}
+			invalidateAfterWrite()
+			h.reconcileSignerNotifications(tx.ID)
 			c.JSON(http.StatusOK, gin.H{
 				"success": true,
-				"message": "Tanda tangan lima anggota TUG-4 lengkap. Manager dapat menerbitkan PDF TUG-4.",
+				"message": "Tanda tangan TUG-4 lengkap dan PDF diterbitkan otomatis.",
 				"stage":   stage,
+				"transaction": published,
 			})
 			return
 		}

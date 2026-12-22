@@ -173,6 +173,32 @@ func (h *TransactionHandler) CreateTransaction(c *gin.Context) {
 		itemPayload = append(itemPayload, entry)
 	}
 
+	if docType == "TUG3_4_PENERIMAAN" && req.ContractID != nil {
+		contractID, err := uuid.Parse(strings.TrimSpace(*req.ContractID))
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "ID kontrak tidak valid."})
+			return
+		}
+		var allowedItemIDs []uuid.UUID
+		if err := h.db.Model(&model.ContractItem{}).
+			Where("contract_id = ? AND item_id IS NOT NULL", contractID).
+			Pluck("item_id", &allowedItemIDs).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Material kontrak belum dapat divalidasi."})
+			return
+		}
+		allowed := make(map[string]struct{}, len(allowedItemIDs))
+		for _, itemID := range allowedItemIDs {
+			allowed[itemID.String()] = struct{}{}
+		}
+		for _, item := range req.Items {
+			itemID := strings.TrimSpace(item.ItemID)
+			if _, exists := allowed[itemID]; !exists {
+				c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "Material pada pengadaan kontrak hanya boleh berasal dari daftar kontrak."})
+				return
+			}
+		}
+	}
+
 	payload := map[string]interface{}{
 		"doc_type":         docType,
 		"transaction_date": transactionDate,
